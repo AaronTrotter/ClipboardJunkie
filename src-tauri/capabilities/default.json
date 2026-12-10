@@ -1,0 +1,7 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "default",
+  "description": "ClipboardJunkie's own pages: the chooser, the sensitive-copy toast and settings",
+  "windows": ["chooser", "toast", "settings"],
+  "permissions": ["core:default"]
+}

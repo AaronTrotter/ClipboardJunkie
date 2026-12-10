@@ -1,0 +1,62 @@
+# ClipboardJunkie
+
+A clipboard history for Windows that never forgets. Every copy is saved to a history on disk, so it is still there after a restart, and you can paste any of it again.
+
+- **Ctrl+C / Ctrl+V** work exactly as before. **Ctrl+Shift+V** still pastes plain text in the apps that support it.
+- **Ctrl+Alt+V** opens the chooser by the mouse: type to search, arrows to move, **Enter** pastes into the window you were in.
+- **Ctrl+Alt+Shift+V** opens the chooser in plain-text mode: whatever you pick is pasted without formatting.
+- **Left click** the tray icon for the chooser; **right click** for Open history, Pause saving copies, Settings, Open data folder, Rebuild and install, Start with Windows and Quit.
+
+Built with Rust and Tauri 2, the same stack and look as ToolSync and the rest of the Sync suite. The pages are plain HTML in `ui/`, with no build step.
+
+## The chooser
+
+| Keys | Action |
+|---|---|
+| Enter | Paste the selected item |
+| Shift+Enter | Paste it as plain text |
+| Ctrl+Enter | Only put it on the clipboard |
+| Alt+1 to Alt+9 | Paste that row straight away |
+| Del | Remove it from the history |
+| Ctrl+P | Pin it (pinned items are never pruned) |
+| Tab / Shift+Tab | All, Text, Images, Files, Pinned |
+| Esc | Clear the search, then close |
+
+Text, rich text (HTML and RTF), pictures and copied files are all kept. Copying something that is already in the history moves it back to the top instead of adding a duplicate.
+
+## Sensitive copies
+
+A copy counts as sensitive when:
+
+- the app that made it marks it private (KeePass, 1Password, Bitwarden and most password managers do, using the formats Windows' own clipboard history respects), or
+- its text looks like a secret: private keys, AWS, GitHub, Anthropic, OpenAI, Slack, Stripe and Google keys, JSON web tokens, URLs with a password in them, `password=...` lines, card numbers that pass the Luhn check, and single words that look like generated passwords.
+
+By default a small question appears in the corner: **Keep 5 min**, **Keep forever** or **Don't save**. Until you answer, the copy is held in memory only and never written to disk. With no answer it is kept for a few minutes (changeable). A temporary item disappears when its time is up, and the clipboard is emptied too if it still holds it. Sensitive items show masked in the chooser; Show reveals one.
+
+## Settings
+
+Settings (tray menu, or the button in the chooser) cover: how many items to keep (default: all of them, forever), forgetting by age, the space allowed for pictures (default 2 GB, oldest pictures go first), the largest single copy, what to do with sensitive copies, apps whose copies are never saved, both shortcuts, whether picking pastes, and Start with Windows.
+
+Files, in `%APPDATA%\com.shadertech.clipboardjunkie\`:
+
+- `history.db`: the history (SQLite). It is not encrypted, like any file in your profile; sensitive copies only land here if you choose Keep forever.
+- `settings.json`: the settings.
+
+## Build and run
+
+The easy way: **Rebuild and install** in the tray menu or the Rebuild button in Settings. It runs [`scripts/rebuild.cmd`](scripts/rebuild.cmd), which builds this folder, installs the exe to `%LOCALAPPDATA%\Programs\ClipboardJunkie` and restarts it from there.
+
+By hand:
+
+```powershell
+cd src-tauri
+cargo build --release
+```
+
+That gives `src-tauri\target\release\clipboardjunkie.exe`. For an installer, run `npx @tauri-apps/cli build` in `src-tauri` (NSIS, per-user). `cargo test` covers secret detection, the history store and picture conversion.
+
+When starting it from an agent inside the Claude desktop app, start it through Explorer so it runs outside the app's MSIX container:
+
+```powershell
+Start-Process explorer.exe -ArgumentList '"H:\Software\ClipboardJunkie\scripts\rebuild.cmd"'
+```

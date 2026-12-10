@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>ClipboardJunkie</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header data-tauri-drag-region>
+    <div class="brand" data-tauri-drag-region><span class="logo"></span>ClipboardJunkie</div>
+    <input id="search" type="search" placeholder="Search your clipboard" autocomplete="off" spellcheck="false">
+  </header>
+  <nav class="tabs" data-tauri-drag-region>
+    <button class="tab on" type="button" data-kind="all">All</button>
+    <button class="tab" type="button" data-kind="text">Text</button>
+    <button class="tab" type="button" data-kind="image">Images</button>
+    <button class="tab" type="button" data-kind="files">Files</button>
+    <button class="tab" type="button" data-kind="pinned">Pinned</button>
+    <span id="mode" class="mode" hidden>Plain text</span>
+  </nav>
+  <main id="items" class="scroll"></main>
+  <section id="detail" class="scroll" hidden></section>
+  <footer>
+    <button id="settings" type="button">Settings</button>
+    <span class="hint"><kbd>Enter</kbd> paste · <kbd>Shift+Enter</kbd> plain · <kbd>Ctrl+Enter</kbd> copy · <kbd>Del</kbd> remove · <kbd>Ctrl+P</kbd> pin</span>
+  </footer>
+  <script src="common.js"></script>
+  <script src="chooser.js"></script>
+</body>
+</html>

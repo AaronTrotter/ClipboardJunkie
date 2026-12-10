@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>ClipboardJunkie: sensitive copy</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <div class="toast">
+    <div class="title"><span class="lock">🔒</span>That copy looks sensitive</div>
+    <div class="why"><span id="why"></span><br><span id="secret" class="secret"></span></div>
+    <div class="buttons">
+      <button id="temporary" type="button" class="primary">Keep <span id="mins">5</span> min</button>
+      <button id="keep" type="button">Keep forever</button>
+      <button id="never" type="button">Don't save</button>
+    </div>
+    <div id="bar" class="bar"></div>
+  </div>
+  <script src="common.js"></script>
+  <script src="toast.js"></script>
+</body>
+</html>

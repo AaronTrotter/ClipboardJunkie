@@ -1,0 +1,67 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "ClipboardJunkie",
+  "version": "0.1.0",
+  "identifier": "com.shadertech.clipboardjunkie",
+  "build": {
+    "frontendDist": "../ui"
+  },
+  "app": {
+    "withGlobalTauri": true,
+    "windows": [
+      {
+        "label": "chooser",
+        "create": false,
+        "title": "ClipboardJunkie",
+        "url": "chooser.html",
+        "width": 560,
+        "height": 640,
+        "resizable": true,
+        "decorations": false,
+        "skipTaskbar": true,
+        "alwaysOnTop": true,
+        "visible": false,
+        "shadow": true
+      },
+      {
+        "label": "toast",
+        "create": false,
+        "title": "ClipboardJunkie: sensitive copy",
+        "url": "toast.html",
+        "width": 380,
+        "height": 170,
+        "resizable": false,
+        "decorations": false,
+        "skipTaskbar": true,
+        "alwaysOnTop": true,
+        "visible": false,
+        "focus": false,
+        "shadow": true
+      },
+      {
+        "label": "settings",
+        "create": false,
+        "title": "ClipboardJunkie settings",
+        "url": "settings.html",
+        "width": 560,
+        "height": 720,
+        "visible": false,
+        "center": true
+      }
+    ],
+    "security": {
+      "csp": "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src ipc: http://ipc.localhost"
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": ["nsis"],
+    "publisher": "Shadertech",
+    "category": "Utility",
+    "shortDescription": "A clipboard history for Windows that never forgets",
+    "icon": ["icons/32x32.png", "icons/128x128.png", "icons/128x128@2x.png", "icons/icon.ico"],
+    "windows": {
+      "nsis": { "installMode": "currentUser", "displayLanguageSelector": false }
+    }
+  }
+}

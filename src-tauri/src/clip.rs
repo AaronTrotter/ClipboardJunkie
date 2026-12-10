@@ -1,0 +1,414 @@
+//! The Windows clipboard: listening for copies, reading and writing the formats ClipboardJunkie keeps,
+//! and sending Ctrl+V to the window that was in front before the chooser opened.
+
+use std::sync::OnceLock;
+
+/// What one copy held, in the formats ClipboardJunkie keeps.
+#[derive(Default, Clone)]
+pub struct ClipData {
+    pub text: Option<String>,
+    /// "HTML Format" as Windows stores it (UTF-8 with a small header)
+    pub html: Option<Vec<u8>>,
+    pub rtf: Option<Vec<u8>>,
+    pub png: Option<Vec<u8>>,
+    pub files: Option<Vec<String>>,
+}
+
+impl ClipData {
+    pub fn is_empty(&self) -> bool {
+        self.text.as_deref().is_none_or(|t| t.is_empty()) && self.png.is_none() && self.files.is_none()
+    }
+    pub fn size(&self) -> usize {
+        self.text.as_ref().map_or(0, |t| t.len())
+            + self.html.as_ref().map_or(0, |h| h.len())
+            + self.rtf.as_ref().map_or(0, |h| h.len())
+            + self.png.as_ref().map_or(0, |p| p.len())
+    }
+}
+
+/// One copy as the listener saw it.
+pub struct Captured {
+    pub data: ClipData,
+    /// a password manager (or another app) asked clipboard tools not to record this copy
+    pub marked_private: bool,
+    /// the program that made the copy, as its exe file name
+    pub source: Option<String>,
+    pub seq: u32,
+}
+
+/// Turns a Windows DIB (CF_DIB: a bitmap without its file header) into PNG bytes.
+pub fn dib_to_png(dib: &[u8]) -> Option<Vec<u8>> {
+    if dib.len() < 40 {
+        return None;
+    }
+    let u32_at = |o: usize| u32::from_le_bytes(dib[o..o + 4].try_into().unwrap());
+    let header = u32_at(0) as usize;
+    let bits = u16::from_le_bytes(dib[14..16].try_into().unwrap()) as u32;
+    let compression = u32_at(16);
+    let used = u32_at(32);
+    let colors = if used > 0 { used } else if bits <= 8 { 1 << bits } else { 0 };
+    let masks = if compression == 3 && header == 40 { 12 } else { 0 };
+    let offset = 14 + header + masks + colors as usize * 4;
+    let mut bmp = Vec::with_capacity(dib.len() + 14);
+    bmp.extend_from_slice(b"BM");
+    bmp.extend_from_slice(&((dib.len() + 14) as u32).to_le_bytes());
+    bmp.extend_from_slice(&0u32.to_le_bytes());
+    bmp.extend_from_slice(&(offset as u32).to_le_bytes());
+    bmp.extend_from_slice(dib);
+    let img = image::load_from_memory_with_format(&bmp, image::ImageFormat::Bmp).ok()?;
+    // 32 bit clipboard bitmaps usually leave alpha at zero, which would make the picture invisible
+    let img = if bits == 32 && img.to_rgba8().pixels().all(|p| p.0[3] == 0) { image::DynamicImage::ImageRgb8(img.to_rgb8()) } else { img };
+    encode_png(&img)
+}
+
+pub fn encode_png(img: &image::DynamicImage) -> Option<Vec<u8>> {
+    let mut out = std::io::Cursor::new(Vec::new());
+    img.write_to(&mut out, image::ImageFormat::Png).ok()?;
+    Some(out.into_inner())
+}
+
+/// PNG bytes back to a 24 bit DIB for apps that only understand CF_DIB.
+pub fn png_to_dib(png: &[u8]) -> Option<Vec<u8>> {
+    let img = image::load_from_memory(png).ok()?;
+    let rgb = image::DynamicImage::ImageRgb8(img.to_rgb8());
+    let mut out = std::io::Cursor::new(Vec::new());
+    rgb.write_to(&mut out, image::ImageFormat::Bmp).ok()?;
+    let bmp = out.into_inner();
+    (bmp.len() > 14).then(|| bmp[14..].to_vec())
+}
+
+/// A small PNG preview, at most `max` pixels on its longest side.
+pub fn thumbnail(png: &[u8], max: u32) -> Option<Vec<u8>> {
+    let img = image::load_from_memory(png).ok()?;
+    encode_png(&img.thumbnail(max, max))
+}
+
+#[cfg(windows)]
+pub use win::*;
+
+#[cfg(windows)]
+mod win {
+    use super::*;
+    use std::{ffi::c_void, ptr::null_mut, thread, time::Duration};
+    use windows_sys::Win32::{
+        Foundation::{CloseHandle, HWND, LPARAM, LRESULT, WPARAM},
+        System::{
+            DataExchange::*,
+            LibraryLoader::GetModuleHandleW,
+            Memory::{GlobalAlloc, GlobalLock, GlobalSize, GlobalUnlock, GMEM_MOVEABLE},
+            Threading::{OpenProcess, QueryFullProcessImageNameW, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION},
+        },
+        UI::{
+            Input::KeyboardAndMouse::*,
+            Shell::DragQueryFileW,
+            WindowsAndMessaging::*,
+        },
+    };
+
+    const CF_UNICODETEXT: u32 = 13;
+    const CF_DIB: u32 = 8;
+    const CF_HDROP: u32 = 15;
+
+    fn wide(s: &str) -> Vec<u16> {
+        s.encode_utf16().chain(std::iter::once(0)).collect()
+    }
+
+    fn format(name: &str) -> u32 {
+        let w = wide(name);
+        unsafe { RegisterClipboardFormatW(w.as_ptr()) }
+    }
+
+    pub fn sequence() -> u32 {
+        unsafe { GetClipboardSequenceNumber() }
+    }
+
+    /// Holds the clipboard open; closes it when dropped. Other apps hold it briefly too, so retry for a moment.
+    struct Open;
+    impl Open {
+        fn new() -> Option<Open> {
+            for _ in 0..25 {
+                if unsafe { OpenClipboard(null_mut()) } != 0 {
+                    return Some(Open);
+                }
+                thread::sleep(Duration::from_millis(20));
+            }
+            None
+        }
+    }
+    impl Drop for Open {
+        fn drop(&mut self) {
+            unsafe { CloseClipboard() };
+        }
+    }
+
+    fn has(fmt: u32) -> bool {
+        fmt != 0 && unsafe { IsClipboardFormatAvailable(fmt) } != 0
+    }
+
+    fn bytes(fmt: u32) -> Option<Vec<u8>> {
+        if !has(fmt) {
+            return None;
+        }
+        unsafe {
+            let h = GetClipboardData(fmt);
+            if h.is_null() {
+                return None;
+            }
+            let size = GlobalSize(h);
+            let p = GlobalLock(h) as *const u8;
+            if p.is_null() {
+                return None;
+            }
+            let v = std::slice::from_raw_parts(p, size).to_vec();
+            GlobalUnlock(h);
+            Some(v)
+        }
+    }
+
+    fn text() -> Option<String> {
+        let b = bytes(CF_UNICODETEXT)?;
+        let w: Vec<u16> = b.as_chunks::<2>().0.iter().map(|c| u16::from_le_bytes([c[0], c[1]])).take_while(|&c| c != 0).collect();
+        Some(String::from_utf16_lossy(&w))
+    }
+
+    fn files() -> Option<Vec<String>> {
+        if !has(CF_HDROP) {
+            return None;
+        }
+        unsafe {
+            let h = GetClipboardData(CF_HDROP);
+            if h.is_null() {
+                return None;
+            }
+            let n = DragQueryFileW(h, u32::MAX, null_mut(), 0);
+            let mut out = Vec::new();
+            for i in 0..n {
+                let len = DragQueryFileW(h, i, null_mut(), 0);
+                let mut buf = vec![0u16; len as usize + 1];
+                DragQueryFileW(h, i, buf.as_mut_ptr(), buf.len() as u32);
+                out.push(String::from_utf16_lossy(&buf[..len as usize]));
+            }
+            (!out.is_empty()).then_some(out)
+        }
+    }
+
+    /// Formats password managers and other apps set to say "do not record this copy".
+    fn marked_private() -> bool {
+        if has(format("ExcludeClipboardContentFromMonitorProcessing")) || has(format("Clipboard Viewer Ignore")) {
+            return true;
+        }
+        // these two hold a DWORD: zero means "keep it out of history / the cloud"
+        ["CanIncludeInClipboardHistory", "CanUploadToCloudClipboard"]
+            .iter()
+            .any(|f| bytes(format(f)).is_some_and(|b| b.len() >= 4 && u32::from_le_bytes([b[0], b[1], b[2], b[3]]) == 0))
+    }
+
+    fn exe_of_window(hwnd: HWND) -> Option<String> {
+        if hwnd.is_null() {
+            return None;
+        }
+        unsafe {
+            let mut pid = 0u32;
+            GetWindowThreadProcessId(hwnd, &mut pid);
+            if pid == 0 {
+                return None;
+            }
+            let h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
+            if h.is_null() {
+                return None;
+            }
+            let mut buf = vec![0u16; 1024];
+            let mut len = buf.len() as u32;
+            let ok = QueryFullProcessImageNameW(h, PROCESS_NAME_WIN32, buf.as_mut_ptr(), &mut len);
+            CloseHandle(h);
+            if ok == 0 {
+                return None;
+            }
+            let path = String::from_utf16_lossy(&buf[..len as usize]);
+            path.rsplit('\\').next().map(|s| s.to_string())
+        }
+    }
+
+    /// Reads what is on the clipboard now.
+    pub fn read() -> Option<Captured> {
+        let seq = sequence();
+        let owner = unsafe { GetClipboardOwner() };
+        let source = exe_of_window(owner).or_else(|| exe_of_window(unsafe { GetForegroundWindow() }));
+        let _open = Open::new()?;
+        let png = bytes(format("PNG")).filter(|b| b.starts_with(b"\x89PNG")).or_else(|| bytes(CF_DIB).and_then(|d| dib_to_png(&d)));
+        let data = ClipData { text: text(), html: bytes(format("HTML Format")), rtf: bytes(format("Rich Text Format")), png, files: files() };
+        Some(Captured { data, marked_private: marked_private(), source, seq })
+    }
+
+    fn put(fmt: u32, data: &[u8]) {
+        unsafe {
+            let h = GlobalAlloc(GMEM_MOVEABLE, data.len().max(1));
+            if h.is_null() {
+                return;
+            }
+            let p = GlobalLock(h) as *mut u8;
+            if p.is_null() {
+                return;
+            }
+            std::ptr::copy_nonoverlapping(data.as_ptr(), p, data.len());
+            GlobalUnlock(h);
+            SetClipboardData(fmt, h);
+        }
+    }
+
+    fn utf16z(s: &str) -> Vec<u8> {
+        s.encode_utf16().chain(std::iter::once(0)).flat_map(|c| c.to_le_bytes()).collect()
+    }
+
+    /// Puts an item on the clipboard. `plain` writes only its text. Returns the clipboard's new sequence number,
+    /// so the listener can tell this write from a real copy.
+    pub fn write(data: &ClipData, plain: bool) -> Option<u32> {
+        let _open = Open::new()?;
+        unsafe { EmptyClipboard() };
+        if let Some(t) = &data.text {
+            put(CF_UNICODETEXT, &utf16z(t));
+        }
+        if !plain {
+            if let Some(h) = &data.html {
+                put(format("HTML Format"), h);
+            }
+            if let Some(r) = &data.rtf {
+                put(format("Rich Text Format"), r);
+            }
+            if let Some(p) = &data.png {
+                put(format("PNG"), p);
+                if let Some(dib) = png_to_dib(p) {
+                    put(CF_DIB, &dib);
+                }
+            }
+            if let Some(files) = &data.files {
+                // DROPFILES header (20 bytes), then the paths as UTF-16, each ending in a zero, plus a final zero
+                let mut v = Vec::new();
+                v.extend_from_slice(&20u32.to_le_bytes());
+                v.extend_from_slice(&[0u8; 12]);
+                v.extend_from_slice(&1u32.to_le_bytes());
+                for f in files {
+                    v.extend(utf16z(f));
+                }
+                v.extend_from_slice(&[0, 0]);
+                put(CF_HDROP, &v);
+            }
+        } else if data.text.is_none() {
+            if let Some(files) = &data.files {
+                put(CF_UNICODETEXT, &utf16z(&files.join("\r\n")));
+            }
+        }
+        drop(_open);
+        Some(sequence())
+    }
+
+    /// Empties the clipboard if it still holds the copy with this sequence number.
+    pub fn clear_if(seq: u32) {
+        if sequence() == seq {
+            if let Some(_o) = Open::new() {
+                unsafe { EmptyClipboard() };
+            }
+        }
+    }
+
+    pub fn foreground() -> isize {
+        unsafe { GetForegroundWindow() as isize }
+    }
+
+    fn key(vk: u16, up: bool) -> INPUT {
+        INPUT {
+            r#type: INPUT_KEYBOARD,
+            Anonymous: INPUT_0 { ki: KEYBDINPUT { wVk: vk, wScan: 0, dwFlags: if up { KEYEVENTF_KEYUP } else { 0 }, time: 0, dwExtraInfo: 0 } },
+        }
+    }
+
+    /// Brings back the window that was in front and presses Ctrl+V in it.
+    pub fn paste_into(hwnd: isize) {
+        unsafe {
+            if hwnd != 0 {
+                SetForegroundWindow(hwnd as HWND);
+            }
+            thread::sleep(Duration::from_millis(80));
+            // let go of anything still held from the chooser's shortcut first
+            let held = [VK_MENU, VK_SHIFT, VK_LWIN, VK_RWIN].into_iter().filter(|&k| GetAsyncKeyState(k as i32) < 0).map(|k| key(k, true));
+            let mut inputs: Vec<INPUT> = held.collect();
+            inputs.extend([key(VK_CONTROL, false), key(0x56, false), key(0x56, true), key(VK_CONTROL, true)]);
+            SendInput(inputs.len() as u32, inputs.as_ptr(), std::mem::size_of::<INPUT>() as i32);
+        }
+    }
+
+    static ON_COPY: OnceLock<Box<dyn Fn() + Send + Sync>> = OnceLock::new();
+
+    unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
+        if msg == WM_CLIPBOARDUPDATE {
+            if let Some(f) = ON_COPY.get() {
+                f();
+            }
+            return 0;
+        }
+        DefWindowProcW(hwnd, msg, wp, lp)
+    }
+
+    /// Calls `on_copy` on a thread of its own every time anything is copied, until the app quits.
+    pub fn listen(on_copy: impl Fn() + Send + Sync + 'static) {
+        let _ = ON_COPY.set(Box::new(on_copy));
+        thread::spawn(|| unsafe {
+            let class = wide("ClipboardJunkieListener");
+            let instance = GetModuleHandleW(null_mut());
+            let wc = WNDCLASSW {
+                style: 0,
+                lpfnWndProc: Some(wndproc),
+                cbClsExtra: 0,
+                cbWndExtra: 0,
+                hInstance: instance,
+                hIcon: null_mut(),
+                hCursor: null_mut(),
+                hbrBackground: null_mut(),
+                lpszMenuName: std::ptr::null(),
+                lpszClassName: class.as_ptr(),
+            };
+            RegisterClassW(&wc);
+            let hwnd = CreateWindowExW(0, class.as_ptr(), class.as_ptr(), 0, 0, 0, 0, 0, HWND_MESSAGE, null_mut(), instance, std::ptr::null::<c_void>());
+            if hwnd.is_null() {
+                return;
+            }
+            AddClipboardFormatListener(hwnd);
+            let mut msg: MSG = std::mem::zeroed();
+            while GetMessageW(&mut msg, null_mut(), 0, 0) > 0 {
+                TranslateMessage(&msg);
+                DispatchMessageW(&msg);
+            }
+        });
+    }
+}
+
+/// Builds on other systems for `cargo check` in the cloud; the app itself is Windows only.
+#[cfg(not(windows))]
+mod stub {
+    use super::*;
+    pub fn sequence() -> u32 { 0 }
+    pub fn read() -> Option<Captured> { None }
+    pub fn write(_: &ClipData, _: bool) -> Option<u32> { None }
+    pub fn clear_if(_: u32) {}
+    pub fn foreground() -> isize { 0 }
+    pub fn paste_into(_: isize) {}
+    pub fn listen(_: impl Fn() + Send + Sync + 'static) {}
+}
+#[cfg(not(windows))]
+pub use stub::*;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn png_dib_round_trip() {
+        let img = image::DynamicImage::ImageRgb8(image::RgbImage::from_fn(5, 3, |x, y| image::Rgb([x as u8 * 40, y as u8 * 80, 7])));
+        let png = encode_png(&img).unwrap();
+        let dib = png_to_dib(&png).unwrap();
+        let back = image::load_from_memory(&dib_to_png(&dib).unwrap()).unwrap().to_rgb8();
+        assert_eq!(back.dimensions(), (5, 3));
+        assert_eq!(back.get_pixel(4, 2).0, [160, 160, 7]);
+    }
+
+}

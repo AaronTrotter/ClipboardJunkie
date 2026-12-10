@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>ClipboardJunkie settings</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body class="settings">
+  <header>
+    <div class="brand"><span class="logo"></span>ClipboardJunkie settings</div>
+  </header>
+  <p id="error" class="error" hidden></p>
+  <main class="scroll">
+    <h2>History</h2>
+    <div class="card stats" id="stats"></div>
+    <div class="card">
+      <div class="row"><label>Keep at most this many items<small>0 keeps everything forever. Pinned items are never removed.</small></label><input id="max_items" type="number" min="0"></div>
+      <div class="row"><label>Forget items unused for this many days<small>0 never forgets by age.</small></label><input id="max_age_days" type="number" min="0"></div>
+      <div class="row"><label>Space for pictures (MB)<small>Oldest pictures go first once they pass this. 0 means no limit.</small></label><input id="image_budget_mb" type="number" min="0"></div>
+      <div class="row"><label>Largest single copy to save (MB)</label><input id="max_item_mb" type="number" min="1"></div>
+      <div class="row"><label>Pause saving copies<small>Copy and paste still work; nothing new goes into the history.</small></label><input id="paused" type="checkbox"></div>
+    </div>
+
+    <h2>Sensitive copies</h2>
+    <div class="card">
+      <div class="row"><label>When a copy looks sensitive<small>Password managers mark their copies; keys, tokens, card numbers and password-like text are spotted too.</small></label>
+        <select id="sensitive">
+          <option value="ask">Ask me</option>
+          <option value="temporary">Keep it for a few minutes</option>
+          <option value="never">Never save it</option>
+          <option value="keep">Save it like anything else</option>
+        </select></div>
+      <div class="row"><label>Spot keys, tokens and passwords by their text<small>Off: only copies an app marks as private count as sensitive.</small></label><input id="detect_patterns" type="checkbox"></div>
+      <div class="row"><label>Minutes to keep a temporary item</label><input id="temp_minutes" type="number" min="1"></div>
+      <div class="row"><label>Then empty the clipboard too<small>If it still holds that copy.</small></label><input id="clear_clipboard_on_expiry" type="checkbox"></div>
+      <div class="row"><label>Seconds to answer the question</label><input id="toast_seconds" type="number" min="3"></div>
+      <div class="row"><label>If you don't answer</label>
+        <select id="toast_default">
+          <option value="temporary">Keep it for a few minutes</option>
+          <option value="never">Don't save it</option>
+          <option value="keep">Keep it forever</option>
+        </select></div>
+      <div class="row"><label>Never save copies from these apps<small>One exe name per line, such as keepass.exe.</small></label></div>
+      <div class="row"><textarea id="ignore_apps" spellcheck="false"></textarea></div>
+    </div>
+
+    <h2>Shortcuts</h2>
+    <div class="card">
+      <div class="row"><label>Open the chooser<small>Ctrl+V and Ctrl+Shift+V keep working as normal.</small></label><input id="chooser_shortcut" type="text" spellcheck="false"></div>
+      <div class="row"><label>Open the chooser to paste plain text</label><input id="plain_shortcut" type="text" spellcheck="false"></div>
+      <div class="row"><label>Picking an item pastes it<small>Off: it only goes on the clipboard.</small></label><input id="paste_on_pick" type="checkbox"></div>
+    </div>
+
+    <h2>This PC</h2>
+    <div class="card">
+      <div class="row"><label>Start with Windows</label><input id="autostart" type="checkbox"></div>
+      <div class="row"><label>History file<small id="data_file"></small></label><button id="folder" type="button">Open folder</button></div>
+      <div class="row"><label>Clear history<small>Removes everything except pinned items. This cannot be undone.</small></label><button id="clear" type="button" class="danger">Clear…</button></div>
+    </div>
+  </main>
+  <footer>
+    <button id="save" type="button" class="primary">Save</button>
+    <button id="close" type="button">Close</button>
+    <button id="rebuild" type="button" title="Build ClipboardJunkie from its source folder, install it and restart" hidden>Rebuild</button>
+    <span id="saved" class="saved"></span>
+    <span class="hint">Shortcuts look like Ctrl+Alt+V</span>
+  </footer>
+  <script src="common.js"></script>
+  <script src="settings.js"></script>
+</body>
+</html>
