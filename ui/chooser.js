@@ -129,6 +129,16 @@ function showDetail() {
     } else if (d.text && !(d.image && !d.text.trim())) {
       detailEl.append(el('pre', '', d.text));
     }
+    if (d.links.length) {
+      const ul = el('ul', 'links');
+      d.links.forEach(([text, url]) => {
+        const li = el('li');
+        if (text && text !== url) li.append(el('span', '', text), ' ');
+        li.append(el('span', 'url', url));
+        ul.append(li);
+      });
+      detailEl.append(el('div', 'links-title', `${d.links.length} link${d.links.length === 1 ? '' : 's'}`), ul);
+    }
     if (item.secret && !reveal) {
       const b = el('button', '', 'Show');
       b.onclick = () => { revealed.add(item.id); detailFor = null; showDetail(); };

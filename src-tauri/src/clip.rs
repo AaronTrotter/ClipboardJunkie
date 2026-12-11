@@ -26,6 +26,90 @@ impl ClipData {
     }
 }
 
+/// The links in an "HTML Format" copy as (text, url), in page order, each url once.
+/// Relative links are made whole from the copy's SourceURL; links that go nowhere (#top, javascript:) are left out.
+pub fn links(html: &[u8]) -> Vec<(String, String)> {
+    let s = String::from_utf8_lossy(html);
+    let lower = s.to_ascii_lowercase(); // same byte offsets as `s`
+    let origin = source_origin(&s);
+    let mut out: Vec<(String, String)> = Vec::new();
+    let mut i = 0;
+    while let Some(p) = lower[i..].find("<a") {
+        let after = i + p + 2;
+        if !lower[after..].starts_with(|c: char| c.is_ascii_whitespace()) {
+            i = after;
+            continue;
+        }
+        let Some(gt) = lower[after..].find('>') else { break };
+        let tag_end = after + gt;
+        let close = lower[tag_end..].find("</a").map_or(s.len(), |c| tag_end + c);
+        i = close;
+        let Some(href) = attr(&s[after..tag_end], "href").map(|h| decode(&h)) else { continue };
+        let url = if href.starts_with("http://") || href.starts_with("https://") || href.starts_with("mailto:") {
+            href
+        } else if href.starts_with("//") {
+            format!("https:{href}")
+        } else if let (true, Some(o)) = (href.starts_with('/'), &origin) {
+            format!("{o}{href}")
+        } else {
+            continue;
+        };
+        let text = decode(&strip_tags(&s[tag_end + 1..close])).split_whitespace().collect::<Vec<_>>().join(" ");
+        match out.iter_mut().find(|(_, u)| *u == url) {
+            Some(seen) if seen.0.is_empty() => seen.0 = text,
+            Some(_) => {}
+            None => out.push((text, url)),
+        }
+    }
+    out
+}
+
+/// "https://site" from the SourceURL line of the HTML Format header.
+fn source_origin(s: &str) -> Option<String> {
+    let line = s.lines().take(12).find_map(|l| l.strip_prefix("SourceURL:"))?.trim();
+    let rest = line.split_once("://")?;
+    Some(format!("{}://{}", rest.0, rest.1.split('/').next()?))
+}
+
+/// The value of attribute `name` in the inside of a tag.
+fn attr(tag: &str, name: &str) -> Option<String> {
+    let lower = tag.to_ascii_lowercase();
+    let mut from = 0;
+    while let Some(p) = lower[from..].find(name) {
+        let at = from + p;
+        from = at + name.len();
+        if at > 0 && !lower.as_bytes()[at - 1].is_ascii_whitespace() {
+            continue; // data-href and the like
+        }
+        let rest = tag[from..].trim_start();
+        let Some(rest) = rest.strip_prefix('=') else { continue };
+        let rest = rest.trim_start();
+        return Some(match rest.chars().next() {
+            Some(q @ ('"' | '\'')) => rest[1..].split(q).next().unwrap_or("").to_string(),
+            _ => rest.split(|c: char| c.is_ascii_whitespace() || c == '>').next().unwrap_or("").to_string(),
+        });
+    }
+    None
+}
+
+fn strip_tags(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    let mut in_tag = false;
+    for c in s.chars() {
+        match c {
+            '<' => in_tag = true,
+            '>' => in_tag = false,
+            _ if !in_tag => out.push(c),
+            _ => {}
+        }
+    }
+    out
+}
+
+fn decode(s: &str) -> String {
+    s.replace("&nbsp;", " ").replace("&lt;", "<").replace("&gt;", ">").replace("&quot;", "\"").replace("&#39;", "'").replace("&#x27;", "'").replace("&amp;", "&")
+}
+
 /// One copy as the listener saw it.
 pub struct Captured {
     pub data: ClipData,
@@ -400,6 +484,20 @@ pub use stub::*;
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn links_from_html_format() {
+        let html = "Version:0.9\r\nSourceURL:https://example.com/app/lessons/x\r\n<html><body><!--StartFragment--><ul>\
+            <li><a class=\"card\" href=\"https://bandcamp.com\"><img src=\"b.png\"></a> <a href=\"https://bandcamp.com\">Band&amp;camp</a></li>\
+            <li><a data-href=\"nope\" href='/shop?a=1&amp;b=2'>Our <b>shop</b></a></li>\
+            <li><a href=\"#top\">Top</a> <a href=\"javascript:void(0)\">Menu</a> <abbr>x</abbr></li>\
+            </ul><!--EndFragment--></body></html>";
+        assert_eq!(
+            links(html.as_bytes()),
+            vec![("Band&camp".to_string(), "https://bandcamp.com".to_string()), ("Our shop".to_string(), "https://example.com/shop?a=1&b=2".to_string())]
+        );
+        assert!(links(b"<p>no links here</p>").is_empty());
+    }
 
     #[test]
     fn png_dib_round_trip() {

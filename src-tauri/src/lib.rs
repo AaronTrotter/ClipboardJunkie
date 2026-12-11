@@ -412,14 +412,16 @@ struct Detail {
     text: Option<String>,
     image: Option<String>,
     files: Vec<String>,
-    html: bool,
+    /// the links a rich copy carries, as [text, url]
+    links: Vec<(String, String)>,
 }
 
 #[tauri::command]
 fn detail(app: AppHandle, id: i64, reveal: bool) -> Option<Detail> {
     let (d, secret) = find(&app, id)?;
     let text = d.text.as_deref().map(|t| if secret.is_some() && !reveal { store::mask(t) } else { t.chars().take(200_000).collect() });
-    Some(Detail { text, image: d.png.as_deref().map(store::data_url), files: d.files.unwrap_or_default(), html: d.html.is_some() })
+    let links = if secret.is_some() && !reveal { Vec::new() } else { d.html.as_deref().map(clip::links).unwrap_or_default() };
+    Some(Detail { text, image: d.png.as_deref().map(store::data_url), files: d.files.unwrap_or_default(), links })
 }
 
 /// Puts an item on the clipboard and, unless `paste` is false, pastes it into the window you were in.
