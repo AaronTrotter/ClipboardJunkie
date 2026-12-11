@@ -70,7 +70,11 @@ pub fn insert(db: &Connection, d: &ClipData, source: Option<&str>, secret: Optio
     let h = hash(d);
     let t = now();
     if let Some(id) = db.query_row("SELECT id FROM items WHERE hash = ?1", [&h], |r| r.get::<_, i64>(0)).optional()? {
-        db.execute("UPDATE items SET used = ?2, source = COALESCE(?3, source) WHERE id = ?1", params![id, t, source])?;
+        // same text again: keep the newest formatting, so a copy with links replaces an earlier plain one
+        db.execute(
+            "UPDATE items SET used = ?2, source = COALESCE(?3, source), html = COALESCE(?4, html), rtf = COALESCE(?5, rtf) WHERE id = ?1",
+            params![id, t, source, d.html, d.rtf],
+        )?;
         return Ok(id);
     }
     let thumb = d.png.as_deref().and_then(|p| clip::thumbnail(p, 160));
