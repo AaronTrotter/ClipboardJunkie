@@ -8,6 +8,9 @@ set "DEST=%LOCALAPPDATA%\Programs\ClipboardJunkie"
 set "LOG=%ROOT%\rebuild.log"
 set "CARGO=cargo"
 where cargo >nul 2>&1 || set "CARGO=%USERPROFILE%\.cargo\bin\cargo.exe"
+rem Use the VS 2022 toolset. Left alone, rustc picks the newest MSVC it finds, and a half-installed one has no CRT libs (LNK1104 libcmt.lib).
+set "VCVARS=%ProgramFiles%\Microsoft Visual Studio\2022\Community\VC\Auxiliary\Build\vcvars64.bat"
+if not defined VCINSTALLDIR if exist "%VCVARS%" call "%VCVARS%" >nul
 
 if /i "%~1"=="stop-first" taskkill /IM clipboardjunkie.exe /F >nul 2>&1
 
