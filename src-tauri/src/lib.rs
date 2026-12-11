@@ -669,11 +669,19 @@ pub fn run() {
                 expire(&h);
             });
 
-            // keep the login item pointing at the installed exe after moves and updates
+            // start with Windows is on from the first run; later it stays as the user left it.
+            // Re-enabling also keeps the login item pointing at the installed exe after moves and updates.
             {
                 use tauri_plugin_autostart::ManagerExt;
-                if !in_container() && handle.autolaunch().is_enabled().unwrap_or(false) {
-                    let _ = handle.autolaunch().enable();
+                if !in_container() {
+                    let first = !settings(&handle).autostart_set;
+                    if first || handle.autolaunch().is_enabled().unwrap_or(false) {
+                        let _ = handle.autolaunch().enable();
+                    }
+                    if first {
+                        let _ = update_settings(&handle, |s| s.autostart_set = true);
+                        refresh_menu(&handle);
+                    }
                 }
             }
             Ok(())

@@ -25,6 +25,8 @@ ping -n 2 127.0.0.1 >nul
 if not exist "%DEST%" mkdir "%DEST%"
 copy /y "target\release\clipboardjunkie.exe" "%DEST%\clipboardjunkie.exe" >> "%LOG%" 2>&1 || goto failed
 popd
+rem Start menu entry (opening it while the app runs shows the chooser)
+powershell -NoProfile -Command "$l = (New-Object -ComObject WScript.Shell).CreateShortcut([Environment]::GetFolderPath('Programs') + '\ClipboardJunkie.lnk'); $l.TargetPath = '%DEST%\clipboardjunkie.exe'; $l.WorkingDirectory = '%DEST%'; $l.Description = 'Clipboard history'; $l.Save()" >> "%LOG%" 2>&1
 start "" "%DEST%\clipboardjunkie.exe"
 exit /b 0
 

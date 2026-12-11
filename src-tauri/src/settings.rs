@@ -32,6 +32,8 @@ pub struct Settings {
     /// picking an item pastes it straight into the window you were in
     pub paste_on_pick: bool,
     pub paused: bool,
+    /// start with Windows has been turned on once; after that it stays as the user left it
+    pub autostart_set: bool,
 }
 
 impl Default for Settings {
@@ -52,6 +54,7 @@ impl Default for Settings {
             plain_shortcut: "Ctrl+Alt+Shift+V".into(),
             paste_on_pick: true,
             paused: false,
+            autostart_set: false,
         }
     }
 }
