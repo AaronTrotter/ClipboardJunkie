@@ -56,6 +56,12 @@ d.polygon(p(left + stroke, bottom, right - stroke, bottom,
 # Needle
 d.rounded_rectangle(p(cx - 14, 790, cx + 14, 900), radius=14 * S, fill=GREEN)
 
-out = Path(__file__).resolve().parent.parent / "src-tauri" / "icons" / "source.png"
+root = Path(__file__).resolve().parent.parent
+out = root / "src-tauri" / "icons" / "source.png"
 img.resize((N, N), Image.LANCZOS).save(out)
 print(out)
+
+# The header logo in the app's own pages (shown at 20 css px, 64 px covers high-DPI screens)
+logo = root / "ui" / "logo.png"
+img.resize((64, 64), Image.LANCZOS).save(logo)
+print(logo)

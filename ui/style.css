@@ -39,16 +39,11 @@ header {
 
 .brand { display: flex; align-items: center; gap: 8px; font-weight: 600; font-size: 14px; white-space: nowrap; }
 
-/* a stack of clips fading out, the app's own mark, in the suite's four colours */
+/* the app icon (scripts/make-icon.py writes logo.png alongside the Tauri icons) */
 .logo {
-  width: 18px;
-  height: 18px;
-  background:
-    linear-gradient(#4f8cff, #4f8cff) 0 0 / 18px 4px no-repeat,
-    linear-gradient(#2fbf71, #2fbf71) 0 5px / 15px 4px no-repeat,
-    linear-gradient(#f0a030, #f0a030) 0 10px / 12px 4px no-repeat,
-    linear-gradient(#e5534b, #e5534b) 0 15px / 8px 3px no-repeat;
-  border-radius: 2px;
+  width: 20px;
+  height: 20px;
+  background: url(logo.png) center / contain no-repeat;
 }
 
 input[type=search], input[type=text], input[type=number], select, textarea {
