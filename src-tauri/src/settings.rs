@@ -25,14 +25,14 @@ pub struct Settings {
     pub clear_clipboard_on_expiry: bool,
     /// match keys, tokens, card numbers and password-like text, not only copies password managers mark
     pub detect_patterns: bool,
-    /// exe names whose copies are never saved, such as keepass.exe
+    /// program names whose copies are never saved, such as keepass.exe (Windows) or KeePassXC (macOS)
     pub ignore_apps: Vec<String>,
     pub chooser_shortcut: String,
     pub plain_shortcut: String,
     /// picking an item pastes it straight into the window you were in
     pub paste_on_pick: bool,
     pub paused: bool,
-    /// start with Windows has been turned on once; after that it stays as the user left it
+    /// start at login has been turned on once; after that it stays as the user left it
     pub autostart_set: bool,
 }
 
@@ -50,8 +50,19 @@ impl Default for Settings {
             clear_clipboard_on_expiry: true,
             detect_patterns: true,
             ignore_apps: Vec::new(),
-            chooser_shortcut: "Ctrl+Alt+V".into(),
-            plain_shortcut: "Ctrl+Alt+Shift+V".into(),
+            // Cmd+Shift+V is "paste and match style" in many Mac apps, so the Mac default adds Ctrl
+            chooser_shortcut: if cfg!(target_os = "macos") {
+                "Ctrl+Cmd+V"
+            } else {
+                "Ctrl+Alt+V"
+            }
+            .into(),
+            plain_shortcut: if cfg!(target_os = "macos") {
+                "Ctrl+Cmd+Shift+V"
+            } else {
+                "Ctrl+Alt+Shift+V"
+            }
+            .into(),
             paste_on_pick: true,
             paused: false,
             autostart_set: false,

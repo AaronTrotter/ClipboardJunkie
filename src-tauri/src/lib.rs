@@ -1,5 +1,5 @@
 //! ClipboardJunkie: every copy kept in a history that survives restarts.
-//! Ctrl+V pastes as normal. Ctrl+Alt+V opens the chooser; Ctrl+Alt+Shift+V opens it to paste as plain text.
+//! Ctrl+V (Cmd+V) pastes as normal. Ctrl+Alt+V (Ctrl+Cmd+V on macOS) opens the chooser; add Shift to paste as plain text.
 //! A copy that looks like a secret is held in memory only until you say whether to keep it.
 
 mod clip;
@@ -274,6 +274,14 @@ fn hide_chooser_window(app: &AppHandle) {
     if let Some(w) = app.get_webview_window("chooser") {
         *state(app).last_hide.lock().unwrap() = Instant::now();
         let _ = w.hide();
+        // a hidden window does not give the keyboard back on macOS; hiding the app does, unless Settings is open
+        #[cfg(target_os = "macos")]
+        if !app
+            .get_webview_window("settings")
+            .is_some_and(|s| s.is_visible().unwrap_or(false))
+        {
+            let _ = app.hide();
+        }
     }
 }
 
@@ -340,7 +348,12 @@ fn build_menu(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
     menu.append(&MenuItem::with_id(
         app,
         "open",
-        format!("Open history\t{}", s.chooser_shortcut),
+        // macOS menus show a tab as a gap, not a right-aligned shortcut
+        if cfg!(target_os = "macos") {
+            "Open history".to_string()
+        } else {
+            format!("Open history\t{}", s.chooser_shortcut)
+        },
         true,
         None::<&str>,
     )?)?;
@@ -383,7 +396,11 @@ fn build_menu(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
     menu.append(&CheckMenuItem::with_id(
         app,
         "autostart",
-        "Start with Windows",
+        if cfg!(target_os = "macos") {
+            "Start at login"
+        } else {
+            "Start with Windows"
+        },
         true,
         autostart,
         None::<&str>,
@@ -436,6 +453,7 @@ fn open_folder(app: &AppHandle) -> Result<(), String> {
 }
 
 /// scripts/rebuild.cmd in the source folder this exe was built from, when that folder is on this PC.
+#[cfg(windows)]
 fn rebuild_script() -> Option<PathBuf> {
     let script = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .parent()?
@@ -466,6 +484,11 @@ fn start_rebuild() -> Result<(), String> {
         .spawn()
         .map(|_| ())
         .map_err(|e| e.to_string())
+}
+
+#[cfg(not(windows))]
+fn rebuild_script() -> Option<PathBuf> {
+    None
 }
 
 #[cfg(not(windows))]
@@ -776,6 +799,10 @@ pub fn run() {
                 s.image_budget_mb * 1024 * 1024,
                 s.max_age_days,
             );
+            // a menu bar app: no Dock icon, no app menu
+            #[cfg(target_os = "macos")]
+            app.set_activation_policy(tauri::ActivationPolicy::Accessory);
+
             app.manage(State {
                 db: Mutex::new(db),
                 db_path,
@@ -869,7 +896,7 @@ pub fn run() {
                 expire(&h);
             });
 
-            // start with Windows is on from the first run; later it stays as the user left it.
+            // start at login is on from the first run; later it stays as the user left it.
             // Re-enabling also keeps the login item pointing at the installed exe after moves and updates.
             {
                 use tauri_plugin_autostart::ManagerExt;

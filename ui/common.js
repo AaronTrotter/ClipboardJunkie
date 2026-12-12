@@ -4,6 +4,16 @@ const { listen } = window.__TAURI__.event;
 
 const $ = (id) => document.getElementById(id);
 
+const isMac = /Mac/.test(navigator.platform || navigator.userAgent);
+
+/** Ctrl on Windows, Cmd on macOS. */
+const primary = (e) => (isMac ? e.metaKey : e.ctrlKey);
+
+// On macOS, any element with data-mac shows that text (with its <kbd> tags) in place of the Windows wording.
+if (isMac) {
+  document.querySelectorAll('[data-mac]').forEach((e) => (e.innerHTML = e.dataset.mac));
+}
+
 function el(tag, cls, text) {
   const e = document.createElement(tag);
   if (cls) e.className = cls;

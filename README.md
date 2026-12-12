@@ -1,15 +1,15 @@
 # ClipboardJunkie
 
-A clipboard history for Windows that never forgets. Every copy is saved to a history on disk, so it is still there after a restart, and you can paste any of it again.
+A clipboard history for Windows and macOS that never forgets. Every copy is saved to a history on disk, so it is still there after a restart, and you can paste any of it again.
 
-- **Ctrl+C / Ctrl+V** work exactly as before. **Ctrl+Shift+V** still pastes plain text in the apps that support it.
-- **Ctrl+Alt+V** opens the chooser by the mouse: type to search, arrows to move, **Enter** pastes into the window you were in.
-- **Ctrl+Alt+Shift+V** opens the chooser in plain-text mode: whatever you pick is pasted without formatting.
-- **Left click** the tray icon for the chooser; **right click** for Open history, Pause saving copies, Settings, Open data folder, Rebuild and install, Start with Windows and Quit.
+- **Ctrl+C / Ctrl+V** (Cmd+C / Cmd+V on a Mac) work exactly as before. **Ctrl+Shift+V** still pastes plain text in the apps that support it.
+- **Ctrl+Alt+V** (**Ctrl+Cmd+V** on a Mac) opens the chooser by the mouse: type to search, arrows to move, **Enter** pastes into the window you were in.
+- **Ctrl+Alt+Shift+V** (**Ctrl+Cmd+Shift+V**) opens the chooser in plain-text mode: whatever you pick is pasted without formatting.
+- **Left click** the tray icon (menu bar icon on a Mac) for the chooser; **right click** for Open history, Pause saving copies, Settings, Open data folder, Rebuild and install (Windows), Start with Windows (Start at login) and Quit.
 
 <p align="center"><img src="docs/images/chooser.png" width="420" alt="The chooser: a list of recent copies with text, a picture, files and a sensitive item held for 5 minutes"></p>
 
-Built with Rust and Tauri 2. The pages are plain HTML, CSS and JavaScript in `ui/`, with no build step. Windows 10 and 11 only: the clipboard code uses the Win32 API directly.
+Built with Rust and Tauri 2. The pages are plain HTML, CSS and JavaScript in `ui/`, with no build step. It runs on Windows 10 and 11 (the Win32 clipboard API) and macOS 11 or later (NSPasteboard). See [macOS](#macos) for what differs there.
 
 ## The chooser
 
@@ -19,10 +19,10 @@ Built with Rust and Tauri 2. The pages are plain HTML, CSS and JavaScript in `ui
 |---|---|
 | Enter | Paste the selected item |
 | Shift+Enter | Paste it as plain text |
-| Ctrl+Enter | Only put it on the clipboard |
-| Alt+1 to Alt+9 | Paste that row straight away |
-| Del | Remove it from the history |
-| Ctrl+P | Pin it (pinned items are never pruned) |
+| Ctrl+Enter (Cmd+Return) | Only put it on the clipboard |
+| Alt+1 to Alt+9 (Option+1 to 9) | Paste that row straight away |
+| Del (Cmd+Backspace) | Remove it from the history |
+| Ctrl+P (Cmd+P) | Pin it (pinned items are never pruned) |
 | Tab / Shift+Tab | All, Text, Images, Files, Pinned |
 | Esc | Clear the search, then close |
 
@@ -43,14 +43,24 @@ By default a small question appears in the corner: **Keep 5 min**, **Keep foreve
 
 <p align="center"><img src="docs/images/settings.png" width="380" alt="The settings window with history statistics and the history and sensitive copy options"></p>
 
-Settings (tray menu, or the button in the chooser) cover: how many items to keep (default: all of them, forever), forgetting by age, the space allowed for pictures (default 2 GB, oldest pictures go first), the largest single copy, what to do with sensitive copies, apps whose copies are never saved, both shortcuts, whether picking pastes, and Start with Windows.
+Settings (tray menu, or the button in the chooser) cover: how many items to keep (default: all of them, forever), forgetting by age, the space allowed for pictures (default 2 GB, oldest pictures go first), the largest single copy, what to do with sensitive copies, apps whose copies are never saved, both shortcuts, whether picking pastes, and Start with Windows (Start at login).
 
-Files, in `%APPDATA%\com.shadertech.clipboardjunkie\`:
+Files, in `%APPDATA%\com.shadertech.clipboardjunkie\` on Windows and `~/Library/Application Support/com.shadertech.clipboardjunkie/` on a Mac:
 
 - `history.db`: the history (SQLite). It is not encrypted, like any file in your profile; sensitive copies only land here if you choose Keep forever.
 - `settings.json`: the settings.
 
+## macOS
+
+- Pasting into the app you came from needs **Accessibility** access. The first time you pick an item, ClipboardJunkie opens System Settings > Privacy & Security > Accessibility; turn it on there. Until then a pick only puts the item on the clipboard, so Cmd+V still works.
+- macOS sends no message when something is copied, so ClipboardJunkie checks the pasteboard four times a second, as other Mac clipboard tools do.
+- Password managers mark copies with the [nspasteboard.org](http://nspasteboard.org) concealed and transient types; those count as marked private.
+- A copy is credited to the app in front when it was made. "Never save copies from these apps" takes program names such as `KeePassXC` or `1Password`.
+- It lives in the menu bar, with no Dock icon.
+
 ## Build and run
+
+### Windows
 
 You need [Rust](https://rustup.rs) (stable, MSVC toolchain) and the Visual Studio C++ build tools. WebView2 ships with Windows 10 and 11.
 
@@ -63,6 +73,17 @@ That gives `src-tauri\target\release\clipboardjunkie.exe`. For an installer, run
 
 [`scripts/rebuild.cmd`](scripts/rebuild.cmd) builds, installs the exe to `%LOCALAPPDATA%\Programs\ClipboardJunkie` and restarts it. A copy built from a source folder that is still on the PC also offers this as **Rebuild and install** in the tray menu and Settings.
 
+### macOS
+
+You need [Rust](https://rustup.rs) and the Xcode command line tools (`xcode-select --install`).
+
+```sh
+cd src-tauri
+npx @tauri-apps/cli@2 build
+```
+
+That gives `src-tauri/target/release/bundle/macos/ClipboardJunkie.app` and a `.dmg` next to it. Drag the app to Applications. The build is not signed, so the first time, right click the app and choose Open.
+
 ## Development
 
 ```powershell
@@ -72,7 +93,7 @@ cargo clippy --all-targets
 cargo test
 ```
 
-The tests cover secret detection, the history store and picture conversion. The same checks run on every push (`.github/workflows/ci.yml`).
+The tests cover secret detection, the history store and picture conversion. The same checks run on Windows and macOS on every push (`.github/workflows/ci.yml`).
 
 The pictures in this README are the real pages in `ui/` with a made-up history: `python scripts/make-screenshots.py` (needs Pillow and Microsoft Edge) fakes the app's commands with `scripts/screenshots/mock-tauri.js` and redraws `docs/images/`.
 

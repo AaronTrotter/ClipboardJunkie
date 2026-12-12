@@ -82,7 +82,7 @@ function row(item, i) {
   del.onclick = (e) => { e.stopPropagation(); remove(item); };
   actions.append(pin, del);
   r.append(actions);
-  r.onclick = (e) => { selected = i; pick(e.shiftKey, e.ctrlKey ? false : undefined); };
+  r.onclick = (e) => { selected = i; pick(e.shiftKey, primary(e) ? false : undefined); };
   r.onmousemove = () => { if (selected !== i) { selected = i; highlight(); } };
   return r;
 }
@@ -207,21 +207,21 @@ window.addEventListener('keydown', (e) => {
     highlight();
   } else if (e.key === 'Enter') {
     e.preventDefault();
-    pick(e.shiftKey, e.ctrlKey ? false : undefined);
-  } else if (e.key === 'Delete' && (document.activeElement !== searchEl || !searchEl.value)) {
+    pick(e.shiftKey, primary(e) ? false : undefined);
+  } else if ((e.key === 'Delete' || (isMac && e.metaKey && e.key === 'Backspace')) && (document.activeElement !== searchEl || !searchEl.value)) {
     e.preventDefault();
     if (items[selected]) remove(items[selected]);
-  } else if (e.ctrlKey && e.key.toLowerCase() === 'p') {
+  } else if (primary(e) && e.key.toLowerCase() === 'p') {
     e.preventDefault();
     if (items[selected]) togglePin(items[selected]);
   } else if (e.key === 'Tab') {
     e.preventDefault();
     const kinds = ['all', 'text', 'image', 'files', 'pinned'];
     setKind(kinds[(kinds.indexOf(kind) + (e.shiftKey ? kinds.length - 1 : 1)) % kinds.length]);
-  } else if (e.altKey && /^[1-9]$/.test(e.key)) {
-    // Alt+1..9 pastes that row straight away
+  } else if (e.altKey && /^(Digit|Numpad)[1-9]$/.test(e.code)) {
+    // Alt+1..9 (Option+1..9) pastes that row straight away; the key code, because Option changes the character on a Mac
     e.preventDefault();
-    const i = Number(e.key) - 1;
+    const i = Number(e.code.slice(-1)) - 1;
     if (i < n) { selected = i; pick(e.shiftKey); }
   }
 });
