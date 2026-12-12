@@ -7,9 +7,13 @@ A clipboard history for Windows that never forgets. Every copy is saved to a his
 - **Ctrl+Alt+Shift+V** opens the chooser in plain-text mode: whatever you pick is pasted without formatting.
 - **Left click** the tray icon for the chooser; **right click** for Open history, Pause saving copies, Settings, Open data folder, Rebuild and install, Start with Windows and Quit.
 
+<p align="center"><img src="docs/images/chooser.png" width="420" alt="The chooser: a list of recent copies with text, a picture, files and a sensitive item held for 5 minutes"></p>
+
 Built with Rust and Tauri 2. The pages are plain HTML, CSS and JavaScript in `ui/`, with no build step. Windows 10 and 11 only: the clipboard code uses the Win32 API directly.
 
 ## The chooser
+
+<p align="center"><img src="docs/images/chooser-search.png" width="380" alt="Searching the history for 1042 finds the copied files, an email and a spreadsheet row"></p>
 
 | Keys | Action |
 |---|---|
@@ -31,9 +35,13 @@ A copy counts as sensitive when:
 - the app that made it marks it private (KeePass, 1Password, Bitwarden and most password managers do, using the formats Windows' own clipboard history respects), or
 - its text looks like a secret: private keys, AWS, GitHub, Anthropic, OpenAI, Slack, Stripe and Google keys, JSON web tokens, URLs with a password in them, `password=...` lines, card numbers that pass the Luhn check, and single words that look like generated passwords.
 
+<p align="center"><img src="docs/images/sensitive.png" width="380" alt="The question shown for a sensitive copy: Keep 5 min, Keep forever or Don't save"></p>
+
 By default a small question appears in the corner: **Keep 5 min**, **Keep forever** or **Don't save**. Until you answer, the copy is held in memory only and never written to disk. With no answer it is kept for a few minutes (changeable). A temporary item disappears when its time is up, and the clipboard is emptied too if it still holds it. Sensitive items show masked in the chooser; Show reveals one.
 
 ## Settings
+
+<p align="center"><img src="docs/images/settings.png" width="380" alt="The settings window with history statistics and the history and sensitive copy options"></p>
 
 Settings (tray menu, or the button in the chooser) cover: how many items to keep (default: all of them, forever), forgetting by age, the space allowed for pictures (default 2 GB, oldest pictures go first), the largest single copy, what to do with sensitive copies, apps whose copies are never saved, both shortcuts, whether picking pastes, and Start with Windows.
 
@@ -65,6 +73,8 @@ cargo test
 ```
 
 The tests cover secret detection, the history store and picture conversion. The same checks run on every push (`.github/workflows/ci.yml`).
+
+The pictures in this README are the real pages in `ui/` with a made-up history: `python scripts/make-screenshots.py` (needs Pillow and Microsoft Edge) fakes the app's commands with `scripts/screenshots/mock-tauri.js` and redraws `docs/images/`.
 
 The icon is drawn by [`scripts/make-icon.py`](scripts/make-icon.py) (needs Pillow). Then `npx @tauri-apps/cli@2 icon src-tauri/icons/source.png -o src-tauri/icons` makes every size.
 
