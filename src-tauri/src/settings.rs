@@ -61,17 +61,25 @@ impl Default for Settings {
 
 impl Settings {
     pub fn load(file: &std::path::Path) -> Settings {
-        std::fs::read_to_string(file).ok().and_then(|t| serde_json::from_str(t.trim_start_matches('\u{feff}')).ok()).unwrap_or_default()
+        std::fs::read_to_string(file)
+            .ok()
+            .and_then(|t| serde_json::from_str(t.trim_start_matches('\u{feff}')).ok())
+            .unwrap_or_default()
     }
 
     pub fn save(&self, file: &std::path::Path) -> Result<(), String> {
         if let Some(dir) = file.parent() {
             std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
         }
-        std::fs::write(file, serde_json::to_string_pretty(self).unwrap_or_default()).map_err(|e| e.to_string())
+        std::fs::write(file, serde_json::to_string_pretty(self).unwrap_or_default())
+            .map_err(|e| e.to_string())
     }
 
     pub fn ignores(&self, exe: Option<&str>) -> bool {
-        exe.is_some_and(|e| self.ignore_apps.iter().any(|a| a.trim().eq_ignore_ascii_case(e)))
+        exe.is_some_and(|e| {
+            self.ignore_apps
+                .iter()
+                .any(|a| a.trim().eq_ignore_ascii_case(e))
+        })
     }
 }

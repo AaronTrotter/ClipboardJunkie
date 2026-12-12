@@ -78,11 +78,17 @@ fn on_copy(app: &AppHandle) {
         return;
     }
     let Some(cap) = clip::read() else { return };
-    if cap.data.is_empty() || cap.data.size() as i64 > s.max_item_mb * 1024 * 1024 || s.ignores(cap.source.as_deref()) {
+    if cap.data.is_empty()
+        || cap.data.size() as i64 > s.max_item_mb * 1024 * 1024
+        || s.ignores(cap.source.as_deref())
+    {
         return;
     }
     let reason = if cap.marked_private {
-        Some(format!("marked private by {}", cap.source.as_deref().unwrap_or("the app")))
+        Some(format!(
+            "marked private by {}",
+            cap.source.as_deref().unwrap_or("the app")
+        ))
     } else if s.detect_patterns {
         cap.data.text.as_deref().and_then(sensitive::check_text)
     } else {
@@ -91,7 +97,15 @@ fn on_copy(app: &AppHandle) {
     match reason {
         None => save(app, &cap.data, cap.source.as_deref(), None),
         Some(reason) => {
-            let held = Held { id: st.next_held.fetch_sub(1, Ordering::SeqCst), data: cap.data, source: cap.source, reason, created: store::now(), expires: None, seq: cap.seq };
+            let held = Held {
+                id: st.next_held.fetch_sub(1, Ordering::SeqCst),
+                data: cap.data,
+                source: cap.source,
+                reason,
+                created: store::now(),
+                expires: None,
+                seq: cap.seq,
+            };
             match s.sensitive.as_str() {
                 "never" => {}
                 "keep" => save(app, &held.data, held.source.as_deref(), Some(&held.reason)),
@@ -110,7 +124,12 @@ fn save(app: &AppHandle, data: &ClipData, source: Option<&str>, secret: Option<&
         if store::insert(&db, data, source, secret).is_err() {
             return;
         }
-        let _ = store::prune(&db, s.max_items, s.image_budget_mb * 1024 * 1024, s.max_age_days);
+        let _ = store::prune(
+            &db,
+            s.max_items,
+            s.image_budget_mb * 1024 * 1024,
+            s.max_age_days,
+        );
     }
     let _ = app.emit("history-changed", ());
 }
@@ -172,7 +191,9 @@ fn answer(app: &AppHandle, id: i64, choice: &str) {
     let held = {
         let st = state(app);
         let mut list = st.held.lock().unwrap();
-        let Some(i) = list.iter().position(|h| h.id == id && h.expires.is_none()) else { return };
+        let Some(i) = list.iter().position(|h| h.id == id && h.expires.is_none()) else {
+            return;
+        };
         list.remove(i)
     };
     match choice {
@@ -180,7 +201,12 @@ fn answer(app: &AppHandle, id: i64, choice: &str) {
         "temporary" => keep_for_now(app, held),
         _ => {}
     }
-    let open = state(app).held.lock().unwrap().iter().any(|h| h.expires.is_none());
+    let open = state(app)
+        .held
+        .lock()
+        .unwrap()
+        .iter()
+        .any(|h| h.expires.is_none());
     if !open {
         if let Some(w) = app.get_webview_window("toast") {
             let _ = w.hide();
@@ -195,7 +221,9 @@ fn expire(app: &AppHandle) {
     let gone: Vec<Held> = {
         let st = state(app);
         let mut list = st.held.lock().unwrap();
-        let (gone, keep): (Vec<Held>, Vec<Held>) = list.drain(..).partition(|h| h.expires.is_some_and(|e| e <= now));
+        let (gone, keep): (Vec<Held>, Vec<Held>) = list
+            .drain(..)
+            .partition(|h| h.expires.is_some_and(|e| e <= now));
         *list = keep;
         gone
     };
@@ -213,7 +241,9 @@ fn expire(app: &AppHandle) {
 // ---- the chooser ----
 
 fn show_chooser(app: &AppHandle, plain: bool) {
-    let Some(w) = app.get_webview_window("chooser") else { return };
+    let Some(w) = app.get_webview_window("chooser") else {
+        return;
+    };
     let st = state(app);
     if !w.is_visible().unwrap_or(false) {
         st.target.store(clip::foreground(), Ordering::SeqCst);
@@ -223,7 +253,12 @@ fn show_chooser(app: &AppHandle, plain: bool) {
     if let (Ok(p), Ok(size)) = (app.cursor_position(), w.outer_size()) {
         if let Ok(Some(m)) = app.monitor_from_point(p.x, p.y) {
             let a = m.work_area();
-            let (ax, ay, aw, ah) = (a.position.x, a.position.y, a.size.width as i32, a.size.height as i32);
+            let (ax, ay, aw, ah) = (
+                a.position.x,
+                a.position.y,
+                a.size.width as i32,
+                a.size.height as i32,
+            );
             let (ww, wh) = (size.width as i32, size.height as i32);
             let x = (p.x as i32 - ww / 2).clamp(ax + 8, (ax + aw - ww - 8).max(ax + 8));
             let y = (p.y as i32 - 40).clamp(ay + 8, (ay + ah - wh - 8).max(ay + 8));
@@ -243,7 +278,9 @@ fn hide_chooser_window(app: &AppHandle) {
 }
 
 fn toggle_chooser(app: &AppHandle) {
-    let Some(w) = app.get_webview_window("chooser") else { return };
+    let Some(w) = app.get_webview_window("chooser") else {
+        return;
+    };
     let just_hidden = state(app).last_hide.lock().unwrap().elapsed() < Duration::from_millis(300);
     if w.is_visible().unwrap_or(false) {
         hide_chooser_window(app);
@@ -255,7 +292,13 @@ fn toggle_chooser(app: &AppHandle) {
 fn find(app: &AppHandle, id: i64) -> Option<(ClipData, Option<String>)> {
     let st = state(app);
     if id < 0 {
-        return st.held.lock().unwrap().iter().find(|h| h.id == id).map(|h| (h.data.clone(), Some(h.reason.clone())));
+        return st
+            .held
+            .lock()
+            .unwrap()
+            .iter()
+            .find(|h| h.id == id)
+            .map(|h| (h.data.clone(), Some(h.reason.clone())));
     }
     let db = st.db.lock().unwrap();
     store::get(&db, id).ok().flatten()
@@ -271,7 +314,9 @@ fn register_shortcuts(app: &AppHandle, s: &Settings) -> Result<(), String> {
         if t.is_empty() {
             return Ok(None);
         }
-        t.parse::<Shortcut>().map(Some).map_err(|e| format!("{what} \"{t}\": {e}"))
+        t.parse::<Shortcut>()
+            .map(Some)
+            .map_err(|e| format!("{what} \"{t}\": {e}"))
     };
     let chooser = parse(&s.chooser_shortcut, "Chooser shortcut")?;
     let plain = parse(&s.plain_shortcut, "Plain text shortcut")?;
@@ -282,34 +327,86 @@ fn register_shortcuts(app: &AppHandle, s: &Settings) -> Result<(), String> {
         }
     }
     *state(app).shortcuts.lock().unwrap() = (chooser, plain);
-    if problems.is_empty() { Ok(()) } else { Err(problems.join("; ")) }
+    if problems.is_empty() {
+        Ok(())
+    } else {
+        Err(problems.join("; "))
+    }
 }
 
 fn build_menu(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
     let s = settings(app);
     let menu = Menu::new(app)?;
-    menu.append(&MenuItem::with_id(app, "open", format!("Open history\t{}", s.chooser_shortcut), true, None::<&str>)?)?;
-    menu.append(&CheckMenuItem::with_id(app, "pause", "Pause saving copies", true, s.paused, None::<&str>)?)?;
+    menu.append(&MenuItem::with_id(
+        app,
+        "open",
+        format!("Open history\t{}", s.chooser_shortcut),
+        true,
+        None::<&str>,
+    )?)?;
+    menu.append(&CheckMenuItem::with_id(
+        app,
+        "pause",
+        "Pause saving copies",
+        true,
+        s.paused,
+        None::<&str>,
+    )?)?;
     menu.append(&PredefinedMenuItem::separator(app)?)?;
-    menu.append(&MenuItem::with_id(app, "settings", "Settings…", true, None::<&str>)?)?;
-    menu.append(&MenuItem::with_id(app, "folder", "Open data folder", true, None::<&str>)?)?;
+    menu.append(&MenuItem::with_id(
+        app,
+        "settings",
+        "Settings…",
+        true,
+        None::<&str>,
+    )?)?;
+    menu.append(&MenuItem::with_id(
+        app,
+        "folder",
+        "Open data folder",
+        true,
+        None::<&str>,
+    )?)?;
     if rebuild_script().is_some() {
-        menu.append(&MenuItem::with_id(app, "rebuild", "Rebuild and install", true, None::<&str>)?)?;
+        menu.append(&MenuItem::with_id(
+            app,
+            "rebuild",
+            "Rebuild and install",
+            true,
+            None::<&str>,
+        )?)?;
     }
     let autostart = {
         use tauri_plugin_autostart::ManagerExt;
         app.autolaunch().is_enabled().unwrap_or(false)
     };
-    menu.append(&CheckMenuItem::with_id(app, "autostart", "Start with Windows", true, autostart, None::<&str>)?)?;
+    menu.append(&CheckMenuItem::with_id(
+        app,
+        "autostart",
+        "Start with Windows",
+        true,
+        autostart,
+        None::<&str>,
+    )?)?;
     menu.append(&PredefinedMenuItem::separator(app)?)?;
-    menu.append(&MenuItem::with_id(app, "quit", "Quit ClipboardJunkie", true, None::<&str>)?)?;
+    menu.append(&MenuItem::with_id(
+        app,
+        "quit",
+        "Quit ClipboardJunkie",
+        true,
+        None::<&str>,
+    )?)?;
     Ok(menu)
 }
 
 fn refresh_menu(app: &AppHandle) {
     if let (Ok(menu), Some(tray)) = (build_menu(app), app.tray_by_id("main")) {
         let _ = tray.set_menu(Some(menu));
-        let _ = tray.set_tooltip(Some(if settings(app).paused { "ClipboardJunkie (paused)" } else { "ClipboardJunkie" }));
+        let _ = tray.set_tooltip(Some(if settings(app).paused {
+            "ClipboardJunkie (paused)"
+        } else {
+            "ClipboardJunkie"
+        }));
     }
 }
 
@@ -330,13 +427,20 @@ fn show_settings(app: &AppHandle) {
 }
 
 fn open_folder(app: &AppHandle) -> Result<(), String> {
-    let dir = state(app).db_path.parent().map(|p| p.display().to_string()).unwrap_or_default();
+    let dir = state(app)
+        .db_path
+        .parent()
+        .map(|p| p.display().to_string())
+        .unwrap_or_default();
     tauri_plugin_opener::open_path(dir, None::<&str>).map_err(|e| e.to_string())
 }
 
 /// scripts/rebuild.cmd in the source folder this exe was built from, when that folder is on this PC.
 fn rebuild_script() -> Option<PathBuf> {
-    let script = PathBuf::from(env!("CARGO_MANIFEST_DIR")).parent()?.join("scripts").join("rebuild.cmd");
+    let script = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .parent()?
+        .join("scripts")
+        .join("rebuild.cmd");
     script.is_file().then_some(script)
 }
 
@@ -346,11 +450,18 @@ fn start_rebuild() -> Result<(), String> {
     use std::os::windows::process::CommandExt;
     const CREATE_NO_WINDOW: u32 = 0x0800_0000;
     let script = rebuild_script().ok_or("the ClipboardJunkie source folder is not on this PC")?;
-    let target = script.parent().and_then(|p| p.parent()).map(|root| root.join("src-tauri").join("target"));
-    let from_target = matches!((std::env::current_exe(), target), (Ok(exe), Some(t)) if exe.starts_with(&t));
+    let target = script
+        .parent()
+        .and_then(|p| p.parent())
+        .map(|root| root.join("src-tauri").join("target"));
+    let from_target =
+        matches!((std::env::current_exe(), target), (Ok(exe), Some(t)) if exe.starts_with(&t));
     let flag = if from_target { "stop-first" } else { "" };
     std::process::Command::new("cmd")
-        .raw_arg(format!("/c start \"ClipboardJunkie rebuild\" cmd /c \"\"{}\" {flag}\"", script.display()))
+        .raw_arg(format!(
+            "/c start \"ClipboardJunkie rebuild\" cmd /c \"\"{}\" {flag}\"",
+            script.display()
+        ))
         .creation_flags(CREATE_NO_WINDOW)
         .spawn()
         .map(|_| ())
@@ -398,8 +509,27 @@ fn list(app: AppHandle, query: String, kind: String, offset: i64) -> Vec<ItemVie
         out.extend(
             held.iter()
                 .rev()
-                .filter(|h| q.is_empty() || h.source.as_deref().unwrap_or("").to_lowercase().contains(&q))
-                .map(|h| store::view(h.id, &h.data, None, h.source.clone(), h.created, h.created, false, Some(h.reason.clone()), Some(h.expires.unwrap_or(0)))),
+                .filter(|h| {
+                    q.is_empty()
+                        || h.source
+                            .as_deref()
+                            .unwrap_or("")
+                            .to_lowercase()
+                            .contains(&q)
+                })
+                .map(|h| {
+                    store::view(
+                        h.id,
+                        &h.data,
+                        None,
+                        h.source.clone(),
+                        h.created,
+                        h.created,
+                        false,
+                        Some(h.reason.clone()),
+                        Some(h.expires.unwrap_or(0)),
+                    )
+                }),
         );
     }
     let db = st.db.lock().unwrap();
@@ -419,14 +549,34 @@ struct Detail {
 #[tauri::command]
 fn detail(app: AppHandle, id: i64, reveal: bool) -> Option<Detail> {
     let (d, secret) = find(&app, id)?;
-    let text = d.text.as_deref().map(|t| if secret.is_some() && !reveal { store::mask(t) } else { t.chars().take(200_000).collect() });
-    let links = if secret.is_some() && !reveal { Vec::new() } else { d.html.as_deref().map(clip::links).unwrap_or_default() };
-    Some(Detail { text, image: d.png.as_deref().map(store::data_url), files: d.files.unwrap_or_default(), links })
+    let text = d.text.as_deref().map(|t| {
+        if secret.is_some() && !reveal {
+            store::mask(t)
+        } else {
+            t.chars().take(200_000).collect()
+        }
+    });
+    let links = if secret.is_some() && !reveal {
+        Vec::new()
+    } else {
+        d.html.as_deref().map(clip::links).unwrap_or_default()
+    };
+    Some(Detail {
+        text,
+        image: d.png.as_deref().map(store::data_url),
+        files: d.files.unwrap_or_default(),
+        links,
+    })
 }
 
 /// Puts an item on the clipboard and, unless `paste` is false, pastes it into the window you were in.
 #[tauri::command]
-async fn pick(app: AppHandle, id: i64, plain: Option<bool>, paste: Option<bool>) -> Result<(), String> {
+async fn pick(
+    app: AppHandle,
+    id: i64,
+    plain: Option<bool>,
+    paste: Option<bool>,
+) -> Result<(), String> {
     let (data, _) = find(&app, id).ok_or("that item is gone")?;
     let st = state(&app);
     let plain = plain.unwrap_or_else(|| st.plain.load(Ordering::SeqCst));
@@ -464,11 +614,15 @@ fn pin(app: AppHandle, id: i64, pinned: bool) -> Result<(), String> {
         // pinning a temporary secret keeps it for good
         let held = {
             let mut list = st.held.lock().unwrap();
-            let i = list.iter().position(|h| h.id == id).ok_or("that item is gone")?;
+            let i = list
+                .iter()
+                .position(|h| h.id == id)
+                .ok_or("that item is gone")?;
             list.remove(i)
         };
         let db = st.db.lock().unwrap();
-        let new = store::insert(&db, &held.data, held.source.as_deref(), Some(&held.reason)).map_err(|e| e.to_string())?;
+        let new = store::insert(&db, &held.data, held.source.as_deref(), Some(&held.reason))
+            .map_err(|e| e.to_string())?;
         store::set_pinned(&db, new, pinned).map_err(|e| e.to_string())?;
     } else {
         store::set_pinned(&st.db.lock().unwrap(), id, pinned).map_err(|e| e.to_string())?;
@@ -519,11 +673,19 @@ fn save_settings(app: AppHandle, new: Settings) -> Result<SettingsView, String> 
     let shortcut_error = register_shortcuts(&app, &new).err();
     {
         let st = state(&app);
-        let _ = store::prune(&st.db.lock().unwrap(), new.max_items, new.image_budget_mb * 1024 * 1024, new.max_age_days);
+        let _ = store::prune(
+            &st.db.lock().unwrap(),
+            new.max_items,
+            new.image_budget_mb * 1024 * 1024,
+            new.max_age_days,
+        );
     }
     refresh_menu(&app);
     let _ = app.emit("history-changed", ());
-    Ok(SettingsView { shortcut_error, ..get_settings(app) })
+    Ok(SettingsView {
+        shortcut_error,
+        ..get_settings(app)
+    })
 }
 
 #[tauri::command]
@@ -564,8 +726,13 @@ fn rebuild() -> Result<(), String> {
 pub fn run() {
     let app = tauri::Builder::default()
         // starting it again opens the chooser
-        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| show_chooser(app, false)))
-        .plugin(tauri_plugin_autostart::init(tauri_plugin_autostart::MacosLauncher::LaunchAgent, None))
+        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
+            show_chooser(app, false)
+        }))
+        .plugin(tauri_plugin_autostart::init(
+            tauri_plugin_autostart::MacosLauncher::LaunchAgent,
+            None,
+        ))
         .plugin(tauri_plugin_opener::init())
         .plugin(
             tauri_plugin_global_shortcut::Builder::new()
@@ -579,8 +746,21 @@ pub fn run() {
                 .build(),
         )
         .invoke_handler(tauri::generate_handler![
-            list, detail, pick, remove, pin, sensitive_answer, hide_chooser, get_settings, save_settings, clear_history, autostart, open_data_folder,
-            open_settings, hide_window, rebuild
+            list,
+            detail,
+            pick,
+            remove,
+            pin,
+            sensitive_answer,
+            hide_chooser,
+            get_settings,
+            save_settings,
+            clear_history,
+            autostart,
+            open_data_folder,
+            open_settings,
+            hide_window,
+            rebuild
         ])
         .setup(|app| {
             let handle = app.handle().clone();
@@ -590,7 +770,12 @@ pub fn run() {
             let settings_path = app.path().app_config_dir()?.join("settings.json");
             let s = Settings::load(&settings_path);
             let db = store::open(&db_path).map_err(|e| format!("{}: {e}", db_path.display()))?;
-            let _ = store::prune(&db, s.max_items, s.image_budget_mb * 1024 * 1024, s.max_age_days);
+            let _ = store::prune(
+                &db,
+                s.max_items,
+                s.image_budget_mb * 1024 * 1024,
+                s.max_age_days,
+            );
             app.manage(State {
                 db: Mutex::new(db),
                 db_path,
@@ -612,7 +797,11 @@ pub fn run() {
 
             TrayIconBuilder::with_id("main")
                 .icon(app.default_window_icon().cloned().expect("app icon"))
-                .tooltip(if s.paused { "ClipboardJunkie (paused)" } else { "ClipboardJunkie" })
+                .tooltip(if s.paused {
+                    "ClipboardJunkie (paused)"
+                } else {
+                    "ClipboardJunkie"
+                })
                 .menu(&build_menu(&handle)?)
                 .show_menu_on_left_click(false)
                 .on_menu_event(|app, event| match event.id.as_ref() {
@@ -637,7 +826,12 @@ pub fn run() {
                     _ => {}
                 })
                 .on_tray_icon_event(|tray, event| {
-                    if let TrayIconEvent::Click { button: MouseButton::Left, button_state: MouseButtonState::Up, .. } = event {
+                    if let TrayIconEvent::Click {
+                        button: MouseButton::Left,
+                        button_state: MouseButtonState::Up,
+                        ..
+                    } = event
+                    {
                         toggle_chooser(tray.app_handle());
                     }
                 })
@@ -649,7 +843,11 @@ pub fn run() {
                     let w2 = w.clone();
                     let h2 = handle.clone();
                     w.on_window_event(move |e| match e {
-                        WindowEvent::Focused(false) if w2.label() == "chooser" && w2.is_visible().unwrap_or(false) => hide_chooser_window(&h2),
+                        WindowEvent::Focused(false)
+                            if w2.label() == "chooser" && w2.is_visible().unwrap_or(false) =>
+                        {
+                            hide_chooser_window(&h2)
+                        }
                         WindowEvent::CloseRequested { api, .. } => {
                             api.prevent_close();
                             let _ = w2.hide();
@@ -693,7 +891,10 @@ pub fn run() {
 
     // it lives in the tray until Quit
     app.run(|_app, event| {
-        if let RunEvent::ExitRequested { api, code: None, .. } = event {
+        if let RunEvent::ExitRequested {
+            api, code: None, ..
+        } = event
+        {
             api.prevent_exit();
         }
     });

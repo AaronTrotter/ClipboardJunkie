@@ -16,18 +16,36 @@ fn patterns() -> &'static [Pattern] {
         [
             ("a private key", r"-----BEGIN [A-Z ]*PRIVATE KEY-----"),
             ("an AWS access key", r"\b(AKIA|ASIA)[0-9A-Z]{16}\b"),
-            ("a GitHub token", r"\b(gh[pousr]_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9_]{40,})\b"),
+            (
+                "a GitHub token",
+                r"\b(gh[pousr]_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9_]{40,})\b",
+            ),
             ("an Anthropic API key", r"\bsk-ant-[A-Za-z0-9_\-]{20,}"),
-            ("an OpenAI style API key", r"\bsk-(proj-)?[A-Za-z0-9_\-]{20,}"),
+            (
+                "an OpenAI style API key",
+                r"\bsk-(proj-)?[A-Za-z0-9_\-]{20,}",
+            ),
             ("a Slack token", r"\bxox[abprs]-[A-Za-z0-9\-]{10,}"),
             ("a Stripe key", r"\b[sr]k_(live|test)_[A-Za-z0-9]{16,}"),
             ("a Google API key", r"\bAIza[0-9A-Za-z_\-]{35}\b"),
-            ("a JSON web token", r"\beyJ[A-Za-z0-9_\-]{8,}\.eyJ[A-Za-z0-9_\-]{8,}\.[A-Za-z0-9_\-]{8,}"),
-            ("a connection string with a password", r"(?i)\b[a-z][a-z0-9+]*://[^\s:/@]+:[^\s@/]+@"),
-            ("a password field", r#"(?i)\b(password|passwd|pwd|secret|api[_-]?key|token)\s*[:=]\s*["']?[^\s"']{6,}"#),
+            (
+                "a JSON web token",
+                r"\beyJ[A-Za-z0-9_\-]{8,}\.eyJ[A-Za-z0-9_\-]{8,}\.[A-Za-z0-9_\-]{8,}",
+            ),
+            (
+                "a connection string with a password",
+                r"(?i)\b[a-z][a-z0-9+]*://[^\s:/@]+:[^\s@/]+@",
+            ),
+            (
+                "a password field",
+                r#"(?i)\b(password|passwd|pwd|secret|api[_-]?key|token)\s*[:=]\s*["']?[^\s"']{6,}"#,
+            ),
         ]
         .into_iter()
-        .map(|(why, re)| Pattern { why, re: Regex::new(re).expect("valid pattern") })
+        .map(|(why, re)| Pattern {
+            why,
+            re: Regex::new(re).expect("valid pattern"),
+        })
         .collect()
     })
 }
@@ -52,7 +70,11 @@ pub fn check_text(text: &str) -> Option<String> {
 
 /// 13 to 19 digits (spaces and dashes allowed) that pass the Luhn check.
 fn card_number(text: &str) -> bool {
-    if text.len() > 30 || !text.chars().all(|c| c.is_ascii_digit() || c == ' ' || c == '-') {
+    if text.len() > 30
+        || !text
+            .chars()
+            .all(|c| c.is_ascii_digit() || c == ' ' || c == '-')
+    {
         return false;
     }
     let digits: Vec<u32> = text.chars().filter_map(|c| c.to_digit(10)).collect();
@@ -63,7 +85,17 @@ fn card_number(text: &str) -> bool {
         .iter()
         .rev()
         .enumerate()
-        .map(|(i, &d)| if i % 2 == 1 { if d * 2 > 9 { d * 2 - 9 } else { d * 2 } } else { d })
+        .map(|(i, &d)| {
+            if i % 2 == 1 {
+                if d * 2 > 9 {
+                    d * 2 - 9
+                } else {
+                    d * 2
+                }
+            } else {
+                d
+            }
+        })
         .sum();
     sum.is_multiple_of(10)
 }
@@ -75,7 +107,12 @@ fn password_like(text: &str) -> bool {
     if !(10..=128).contains(&n) || text.chars().any(char::is_whitespace) {
         return false;
     }
-    if text.contains("://") || text.contains('\\') || text.contains('/') || text.starts_with('#') || text.contains("..") {
+    if text.contains("://")
+        || text.contains('\\')
+        || text.contains('/')
+        || text.starts_with('#')
+        || text.contains("..")
+    {
         return false;
     }
     // GUIDs, hex hashes and plain identifiers are everyday copies
@@ -85,19 +122,38 @@ fn password_like(text: &str) -> bool {
     let lower = text.chars().any(|c| c.is_lowercase());
     let upper = text.chars().any(|c| c.is_uppercase());
     let digit = text.chars().any(|c| c.is_ascii_digit());
-    let symbol = text.chars().any(|c| !c.is_alphanumeric() && !"_.-:".contains(c));
+    let symbol = text
+        .chars()
+        .any(|c| !c.is_alphanumeric() && !"_.-:".contains(c));
     let classes = [lower, upper, digit, symbol].iter().filter(|b| **b).count();
     if classes < 3 {
         return false;
     }
     // camelCase or snake_case words with a digit are code, not passwords: ask for a symbol or a high mix
-    symbol || (digit && upper && lower && n >= 16 && !text.contains('_') && changes_of_class(text) * 3 >= n)
+    symbol
+        || (digit
+            && upper
+            && lower
+            && n >= 16
+            && !text.contains('_')
+            && changes_of_class(text) * 3 >= n)
 }
 
 /// How often consecutive characters switch between letter case and digit: high for random strings.
 fn changes_of_class(text: &str) -> usize {
-    let class = |c: char| if c.is_ascii_digit() { 0 } else if c.is_uppercase() { 1 } else { 2 };
-    text.chars().zip(text.chars().skip(1)).filter(|(a, b)| class(*a) != class(*b)).count()
+    let class = |c: char| {
+        if c.is_ascii_digit() {
+            0
+        } else if c.is_uppercase() {
+            1
+        } else {
+            2
+        }
+    };
+    text.chars()
+        .zip(text.chars().skip(1))
+        .filter(|(a, b)| class(*a) != class(*b))
+        .count()
 }
 
 #[cfg(test)]
@@ -137,7 +193,11 @@ mod tests {
             "my_variable_name_v2",
             "README.md",
         ] {
-            assert!(check_text(s).is_none(), "should not be sensitive: {s} ({:?})", check_text(s));
+            assert!(
+                check_text(s).is_none(),
+                "should not be sensitive: {s} ({:?})",
+                check_text(s)
+            );
         }
     }
 }

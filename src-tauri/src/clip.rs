@@ -16,7 +16,9 @@ pub struct ClipData {
 
 impl ClipData {
     pub fn is_empty(&self) -> bool {
-        self.text.as_deref().is_none_or(|t| t.is_empty()) && self.png.is_none() && self.files.is_none()
+        self.text.as_deref().is_none_or(|t| t.is_empty())
+            && self.png.is_none()
+            && self.files.is_none()
     }
     pub fn size(&self) -> usize {
         self.text.as_ref().map_or(0, |t| t.len())
@@ -40,12 +42,21 @@ pub fn links(html: &[u8]) -> Vec<(String, String)> {
             i = after;
             continue;
         }
-        let Some(gt) = lower[after..].find('>') else { break };
+        let Some(gt) = lower[after..].find('>') else {
+            break;
+        };
         let tag_end = after + gt;
-        let close = lower[tag_end..].find("</a").map_or(s.len(), |c| tag_end + c);
+        let close = lower[tag_end..]
+            .find("</a")
+            .map_or(s.len(), |c| tag_end + c);
         i = close;
-        let Some(href) = attr(&s[after..tag_end], "href").map(|h| decode(&h)) else { continue };
-        let url = if href.starts_with("http://") || href.starts_with("https://") || href.starts_with("mailto:") {
+        let Some(href) = attr(&s[after..tag_end], "href").map(|h| decode(&h)) else {
+            continue;
+        };
+        let url = if href.starts_with("http://")
+            || href.starts_with("https://")
+            || href.starts_with("mailto:")
+        {
             href
         } else if href.starts_with("//") {
             format!("https:{href}")
@@ -54,7 +65,10 @@ pub fn links(html: &[u8]) -> Vec<(String, String)> {
         } else {
             continue;
         };
-        let text = decode(&strip_tags(&s[tag_end + 1..close])).split_whitespace().collect::<Vec<_>>().join(" ");
+        let text = decode(&strip_tags(&s[tag_end + 1..close]))
+            .split_whitespace()
+            .collect::<Vec<_>>()
+            .join(" ");
         match out.iter_mut().find(|(_, u)| *u == url) {
             Some(seen) if seen.0.is_empty() => seen.0 = text,
             Some(_) => {}
@@ -66,7 +80,11 @@ pub fn links(html: &[u8]) -> Vec<(String, String)> {
 
 /// "https://site" from the SourceURL line of the HTML Format header.
 fn source_origin(s: &str) -> Option<String> {
-    let line = s.lines().take(12).find_map(|l| l.strip_prefix("SourceURL:"))?.trim();
+    let line = s
+        .lines()
+        .take(12)
+        .find_map(|l| l.strip_prefix("SourceURL:"))?
+        .trim();
     let rest = line.split_once("://")?;
     Some(format!("{}://{}", rest.0, rest.1.split('/').next()?))
 }
@@ -82,11 +100,17 @@ fn attr(tag: &str, name: &str) -> Option<String> {
             continue; // data-href and the like
         }
         let rest = tag[from..].trim_start();
-        let Some(rest) = rest.strip_prefix('=') else { continue };
+        let Some(rest) = rest.strip_prefix('=') else {
+            continue;
+        };
         let rest = rest.trim_start();
         return Some(match rest.chars().next() {
             Some(q @ ('"' | '\'')) => rest[1..].split(q).next().unwrap_or("").to_string(),
-            _ => rest.split(|c: char| c.is_ascii_whitespace() || c == '>').next().unwrap_or("").to_string(),
+            _ => rest
+                .split(|c: char| c.is_ascii_whitespace() || c == '>')
+                .next()
+                .unwrap_or("")
+                .to_string(),
         });
     }
     None
@@ -107,7 +131,13 @@ fn strip_tags(s: &str) -> String {
 }
 
 fn decode(s: &str) -> String {
-    s.replace("&nbsp;", " ").replace("&lt;", "<").replace("&gt;", ">").replace("&quot;", "\"").replace("&#39;", "'").replace("&#x27;", "'").replace("&amp;", "&")
+    s.replace("&nbsp;", " ")
+        .replace("&lt;", "<")
+        .replace("&gt;", ">")
+        .replace("&quot;", "\"")
+        .replace("&#39;", "'")
+        .replace("&#x27;", "'")
+        .replace("&amp;", "&")
 }
 
 /// One copy as the listener saw it.
@@ -130,8 +160,18 @@ pub fn dib_to_png(dib: &[u8]) -> Option<Vec<u8>> {
     let bits = u16::from_le_bytes(dib[14..16].try_into().unwrap()) as u32;
     let compression = u32_at(16);
     let used = u32_at(32);
-    let colors = if used > 0 { used } else if bits <= 8 { 1 << bits } else { 0 };
-    let masks = if compression == 3 && header == 40 { 12 } else { 0 };
+    let colors = if used > 0 {
+        used
+    } else if bits <= 8 {
+        1 << bits
+    } else {
+        0
+    };
+    let masks = if compression == 3 && header == 40 {
+        12
+    } else {
+        0
+    };
     let offset = 14 + header + masks + colors as usize * 4;
     let mut bmp = Vec::with_capacity(dib.len() + 14);
     bmp.extend_from_slice(b"BM");
@@ -141,7 +181,11 @@ pub fn dib_to_png(dib: &[u8]) -> Option<Vec<u8>> {
     bmp.extend_from_slice(dib);
     let img = image::load_from_memory_with_format(&bmp, image::ImageFormat::Bmp).ok()?;
     // 32 bit clipboard bitmaps usually leave alpha at zero, which would make the picture invisible
-    let img = if bits == 32 && img.to_rgba8().pixels().all(|p| p.0[3] == 0) { image::DynamicImage::ImageRgb8(img.to_rgb8()) } else { img };
+    let img = if bits == 32 && img.to_rgba8().pixels().all(|p| p.0[3] == 0) {
+        image::DynamicImage::ImageRgb8(img.to_rgb8())
+    } else {
+        img
+    };
     encode_png(&img)
 }
 
@@ -180,13 +224,12 @@ mod win {
             DataExchange::*,
             LibraryLoader::GetModuleHandleW,
             Memory::{GlobalAlloc, GlobalLock, GlobalSize, GlobalUnlock, GMEM_MOVEABLE},
-            Threading::{OpenProcess, QueryFullProcessImageNameW, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION},
+            Threading::{
+                OpenProcess, QueryFullProcessImageNameW, PROCESS_NAME_WIN32,
+                PROCESS_QUERY_LIMITED_INFORMATION,
+            },
         },
-        UI::{
-            Input::KeyboardAndMouse::*,
-            Shell::DragQueryFileW,
-            WindowsAndMessaging::*,
-        },
+        UI::{Input::KeyboardAndMouse::*, Shell::DragQueryFileW, WindowsAndMessaging::*},
     };
 
     const CF_UNICODETEXT: u32 = 13;
@@ -251,7 +294,13 @@ mod win {
 
     fn text() -> Option<String> {
         let b = bytes(CF_UNICODETEXT)?;
-        let w: Vec<u16> = b.as_chunks::<2>().0.iter().map(|c| u16::from_le_bytes([c[0], c[1]])).take_while(|&c| c != 0).collect();
+        let w: Vec<u16> = b
+            .as_chunks::<2>()
+            .0
+            .iter()
+            .map(|c| u16::from_le_bytes([c[0], c[1]]))
+            .take_while(|&c| c != 0)
+            .collect();
         Some(String::from_utf16_lossy(&w))
     }
 
@@ -278,13 +327,19 @@ mod win {
 
     /// Formats password managers and other apps set to say "do not record this copy".
     fn marked_private() -> bool {
-        if has(format("ExcludeClipboardContentFromMonitorProcessing")) || has(format("Clipboard Viewer Ignore")) {
+        if has(format("ExcludeClipboardContentFromMonitorProcessing"))
+            || has(format("Clipboard Viewer Ignore"))
+        {
             return true;
         }
         // these two hold a DWORD: zero means "keep it out of history / the cloud"
         ["CanIncludeInClipboardHistory", "CanUploadToCloudClipboard"]
             .iter()
-            .any(|f| bytes(format(f)).is_some_and(|b| b.len() >= 4 && u32::from_le_bytes([b[0], b[1], b[2], b[3]]) == 0))
+            .any(|f| {
+                bytes(format(f)).is_some_and(|b| {
+                    b.len() >= 4 && u32::from_le_bytes([b[0], b[1], b[2], b[3]]) == 0
+                })
+            })
     }
 
     fn exe_of_window(hwnd: HWND) -> Option<String> {
@@ -317,11 +372,25 @@ mod win {
     pub fn read() -> Option<Captured> {
         let seq = sequence();
         let owner = unsafe { GetClipboardOwner() };
-        let source = exe_of_window(owner).or_else(|| exe_of_window(unsafe { GetForegroundWindow() }));
+        let source =
+            exe_of_window(owner).or_else(|| exe_of_window(unsafe { GetForegroundWindow() }));
         let _open = Open::new()?;
-        let png = bytes(format("PNG")).filter(|b| b.starts_with(b"\x89PNG")).or_else(|| bytes(CF_DIB).and_then(|d| dib_to_png(&d)));
-        let data = ClipData { text: text(), html: bytes(format("HTML Format")), rtf: bytes(format("Rich Text Format")), png, files: files() };
-        Some(Captured { data, marked_private: marked_private(), source, seq })
+        let png = bytes(format("PNG"))
+            .filter(|b| b.starts_with(b"\x89PNG"))
+            .or_else(|| bytes(CF_DIB).and_then(|d| dib_to_png(&d)));
+        let data = ClipData {
+            text: text(),
+            html: bytes(format("HTML Format")),
+            rtf: bytes(format("Rich Text Format")),
+            png,
+            files: files(),
+        };
+        Some(Captured {
+            data,
+            marked_private: marked_private(),
+            source,
+            seq,
+        })
     }
 
     fn put(fmt: u32, data: &[u8]) {
@@ -341,7 +410,10 @@ mod win {
     }
 
     fn utf16z(s: &str) -> Vec<u8> {
-        s.encode_utf16().chain(std::iter::once(0)).flat_map(|c| c.to_le_bytes()).collect()
+        s.encode_utf16()
+            .chain(std::iter::once(0))
+            .flat_map(|c| c.to_le_bytes())
+            .collect()
     }
 
     /// Puts an item on the clipboard. `plain` writes only its text. Returns the clipboard's new sequence number,
@@ -402,7 +474,15 @@ mod win {
     fn key(vk: u16, up: bool) -> INPUT {
         INPUT {
             r#type: INPUT_KEYBOARD,
-            Anonymous: INPUT_0 { ki: KEYBDINPUT { wVk: vk, wScan: 0, dwFlags: if up { KEYEVENTF_KEYUP } else { 0 }, time: 0, dwExtraInfo: 0 } },
+            Anonymous: INPUT_0 {
+                ki: KEYBDINPUT {
+                    wVk: vk,
+                    wScan: 0,
+                    dwFlags: if up { KEYEVENTF_KEYUP } else { 0 },
+                    time: 0,
+                    dwExtraInfo: 0,
+                },
+            },
         }
     }
 
@@ -414,10 +494,22 @@ mod win {
             }
             thread::sleep(Duration::from_millis(80));
             // let go of anything still held from the chooser's shortcut first
-            let held = [VK_MENU, VK_SHIFT, VK_LWIN, VK_RWIN].into_iter().filter(|&k| GetAsyncKeyState(k as i32) < 0).map(|k| key(k, true));
+            let held = [VK_MENU, VK_SHIFT, VK_LWIN, VK_RWIN]
+                .into_iter()
+                .filter(|&k| GetAsyncKeyState(k as i32) < 0)
+                .map(|k| key(k, true));
             let mut inputs: Vec<INPUT> = held.collect();
-            inputs.extend([key(VK_CONTROL, false), key(0x56, false), key(0x56, true), key(VK_CONTROL, true)]);
-            SendInput(inputs.len() as u32, inputs.as_ptr(), std::mem::size_of::<INPUT>() as i32);
+            inputs.extend([
+                key(VK_CONTROL, false),
+                key(0x56, false),
+                key(0x56, true),
+                key(VK_CONTROL, true),
+            ]);
+            SendInput(
+                inputs.len() as u32,
+                inputs.as_ptr(),
+                std::mem::size_of::<INPUT>() as i32,
+            );
         }
     }
 
@@ -452,7 +544,20 @@ mod win {
                 lpszClassName: class.as_ptr(),
             };
             RegisterClassW(&wc);
-            let hwnd = CreateWindowExW(0, class.as_ptr(), class.as_ptr(), 0, 0, 0, 0, 0, HWND_MESSAGE, null_mut(), instance, std::ptr::null::<c_void>());
+            let hwnd = CreateWindowExW(
+                0,
+                class.as_ptr(),
+                class.as_ptr(),
+                0,
+                0,
+                0,
+                0,
+                0,
+                HWND_MESSAGE,
+                null_mut(),
+                instance,
+                std::ptr::null::<c_void>(),
+            );
             if hwnd.is_null() {
                 return;
             }
@@ -470,11 +575,19 @@ mod win {
 #[cfg(not(windows))]
 mod stub {
     use super::*;
-    pub fn sequence() -> u32 { 0 }
-    pub fn read() -> Option<Captured> { None }
-    pub fn write(_: &ClipData, _: bool) -> Option<u32> { None }
+    pub fn sequence() -> u32 {
+        0
+    }
+    pub fn read() -> Option<Captured> {
+        None
+    }
+    pub fn write(_: &ClipData, _: bool) -> Option<u32> {
+        None
+    }
     pub fn clear_if(_: u32) {}
-    pub fn foreground() -> isize { 0 }
+    pub fn foreground() -> isize {
+        0
+    }
     pub fn paste_into(_: isize) {}
     pub fn listen(_: impl Fn() + Send + Sync + 'static) {}
 }
@@ -494,19 +607,28 @@ mod tests {
             </ul><!--EndFragment--></body></html>";
         assert_eq!(
             links(html.as_bytes()),
-            vec![("Band&camp".to_string(), "https://bandcamp.com".to_string()), ("Our shop".to_string(), "https://example.com/shop?a=1&b=2".to_string())]
+            vec![
+                ("Band&camp".to_string(), "https://bandcamp.com".to_string()),
+                (
+                    "Our shop".to_string(),
+                    "https://example.com/shop?a=1&b=2".to_string()
+                )
+            ]
         );
         assert!(links(b"<p>no links here</p>").is_empty());
     }
 
     #[test]
     fn png_dib_round_trip() {
-        let img = image::DynamicImage::ImageRgb8(image::RgbImage::from_fn(5, 3, |x, y| image::Rgb([x as u8 * 40, y as u8 * 80, 7])));
+        let img = image::DynamicImage::ImageRgb8(image::RgbImage::from_fn(5, 3, |x, y| {
+            image::Rgb([x as u8 * 40, y as u8 * 80, 7])
+        }));
         let png = encode_png(&img).unwrap();
         let dib = png_to_dib(&png).unwrap();
-        let back = image::load_from_memory(&dib_to_png(&dib).unwrap()).unwrap().to_rgb8();
+        let back = image::load_from_memory(&dib_to_png(&dib).unwrap())
+            .unwrap()
+            .to_rgb8();
         assert_eq!(back.dimensions(), (5, 3));
         assert_eq!(back.get_pixel(4, 2).0, [160, 160, 7]);
     }
-
 }
