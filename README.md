@@ -7,7 +7,7 @@ A clipboard history for Windows that never forgets. Every copy is saved to a his
 - **Ctrl+Alt+Shift+V** opens the chooser in plain-text mode: whatever you pick is pasted without formatting.
 - **Left click** the tray icon for the chooser; **right click** for Open history, Pause saving copies, Settings, Open data folder, Rebuild and install, Start with Windows and Quit.
 
-Built with Rust and Tauri 2, the same stack and look as ToolSync and the rest of the Sync suite. The pages are plain HTML in `ui/`, with no build step.
+Built with Rust and Tauri 2. The pages are plain HTML, CSS and JavaScript in `ui/`, with no build step. Windows 10 and 11 only: the clipboard code uses the Win32 API directly.
 
 ## The chooser
 
@@ -44,19 +44,30 @@ Files, in `%APPDATA%\com.shadertech.clipboardjunkie\`:
 
 ## Build and run
 
-The easy way: **Rebuild and install** in the tray menu or the Rebuild button in Settings. It runs [`scripts/rebuild.cmd`](scripts/rebuild.cmd), which builds this folder, installs the exe to `%LOCALAPPDATA%\Programs\ClipboardJunkie` and restarts it from there.
-
-By hand:
+You need [Rust](https://rustup.rs) (stable, MSVC toolchain) and the Visual Studio C++ build tools. WebView2 ships with Windows 10 and 11.
 
 ```powershell
 cd src-tauri
 cargo build --release
 ```
 
-That gives `src-tauri\target\release\clipboardjunkie.exe`. For an installer, run `npx @tauri-apps/cli build` in `src-tauri` (NSIS, per-user). `cargo test` covers secret detection, the history store and picture conversion.
+That gives `src-tauri\target\release\clipboardjunkie.exe`. For an installer, run `npx @tauri-apps/cli build` in `src-tauri` (NSIS, per-user).
 
-When starting it from an agent inside the Claude desktop app, start it through Explorer so it runs outside the app's MSIX container:
+[`scripts/rebuild.cmd`](scripts/rebuild.cmd) builds, installs the exe to `%LOCALAPPDATA%\Programs\ClipboardJunkie` and restarts it. A copy built from a source folder that is still on the PC also offers this as **Rebuild and install** in the tray menu and Settings.
+
+## Development
 
 ```powershell
-Start-Process explorer.exe -ArgumentList '"H:\Software\ClipboardJunkie\scripts\rebuild.cmd"'
+cd src-tauri
+cargo fmt --check
+cargo clippy --all-targets
+cargo test
 ```
+
+The tests cover secret detection, the history store and picture conversion. The same checks run on every push (`.github/workflows/ci.yml`).
+
+The icon is drawn by [`scripts/make-icon.py`](scripts/make-icon.py) (needs Pillow). Then `npx @tauri-apps/cli@2 icon src-tauri/icons/source.png -o src-tauri/icons` makes every size.
+
+## Licence
+
+MIT, see [LICENSE](LICENSE).

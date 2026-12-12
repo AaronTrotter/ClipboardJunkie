@@ -3,6 +3,8 @@ name = "clipboardjunkie"
 version = "0.1.0"
 description = "ClipboardJunkie: a clipboard history for Windows that never forgets"
 edition = "2021"
+license = "MIT"
+repository ="https://github.com/AaronTrotter/ClipboardJunkie"
 publish = false
 
 [lib]
