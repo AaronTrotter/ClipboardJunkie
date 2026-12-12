@@ -1,0 +1,66 @@
+name: Release
+
+# Pushing a tag such as v0.2.0 builds the Windows installer and the Mac app,
+# then puts them in a draft release with that name. Publish the draft on GitHub when it looks right.
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            args: ''
+            targets: ''
+          - os: macos-latest
+            # one app for Apple silicon and Intel Macs
+            args: --target universal-apple-darwin
+            targets: aarch64-apple-darwin,x86_64-apple-darwin
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Tag matches the app version
+        shell: bash
+        run: |
+          app=$(grep -m1 '"version"' src-tauri/tauri.conf.json | sed 's/.*"version": *"\([^"]*\)".*/\1/')
+          crate=$(grep -m1 '^version' src-tauri/Cargo.toml | sed 's/.*"\([^"]*\)".*/\1/')
+          tag=${GITHUB_REF_NAME#v}
+          echo "tag $tag, tauri.conf.json $app, Cargo.toml $crate"
+          if [ "$tag" != "$app" ] || [ "$tag" != "$crate" ]; then
+            echo "::error::Set the version in src-tauri/tauri.conf.json and src-tauri/Cargo.toml to $tag before tagging"
+            exit 1
+          fi
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.targets }}
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+
+      - uses: tauri-apps/tauri-action@v0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          tauriScript: npx -y @tauri-apps/cli@2
+          args: ${{ matrix.args }}
+          tagName: ${{ github.ref_name }}
+          releaseName: ClipboardJunkie ${{ github.ref_name }}
+          releaseBody: |
+            **Windows:** download the `-setup.exe` and run it. It installs for your account only. Windows SmartScreen may warn about an unknown publisher, because the installer is not code-signed: choose More info, then Run anyway.
+
+            **macOS (11 or later, Apple silicon and Intel):** download the `.dmg`, open it and drag ClipboardJunkie to Applications. The app is not notarized, so the first time, right click it and choose Open (on macOS 15, open it once, then allow it under System Settings > Privacy & Security). To paste into other apps, turn ClipboardJunkie on under Privacy & Security > Accessibility when it asks.
+          releaseDraft: true

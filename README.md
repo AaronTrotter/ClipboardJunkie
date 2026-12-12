@@ -11,6 +11,13 @@ A clipboard history for Windows and macOS that never forgets. Every copy is save
 
 Built with Rust and Tauri 2. The pages are plain HTML, CSS and JavaScript in `ui/`, with no build step. It runs on Windows 10 and 11 (the Win32 clipboard API) and macOS 11 or later (NSPasteboard). See [macOS](#macos) for what differs there.
 
+## Download
+
+Get the latest build from [Releases](https://github.com/AaronTrotter/ClipboardJunkie/releases/latest):
+
+- **Windows 10 and 11:** `ClipboardJunkie_<version>_x64-setup.exe`. It installs for your account only, no admin needed. The installer is not code-signed, so SmartScreen may warn about an unknown publisher: choose More info, then Run anyway.
+- **macOS 11 or later** (Apple silicon and Intel): `ClipboardJunkie_<version>_universal.dmg`. Drag the app to Applications. It is not notarized, so the first time, right click it and choose Open (on macOS 15, open it once, then allow it under System Settings > Privacy & Security).
+
 ## The chooser
 
 <p align="center"><img src="docs/images/chooser-search.png" width="380" alt="Searching the history for 1042 finds the copied files, an email and a spreadsheet row"></p>
@@ -82,7 +89,7 @@ cd src-tauri
 npx @tauri-apps/cli@2 build
 ```
 
-That gives `src-tauri/target/release/bundle/macos/ClipboardJunkie.app` and a `.dmg` next to it. Drag the app to Applications. The build is not signed, so the first time, right click the app and choose Open.
+That gives `src-tauri/target/release/bundle/macos/ClipboardJunkie.app` and a `.dmg` next to it. Drag the app to Applications. The build is only ad-hoc signed, so the first time, right click the app and choose Open.
 
 ## Development
 
@@ -98,6 +105,13 @@ The tests cover secret detection, the history store and picture conversion. The 
 The pictures in this README are the real pages in `ui/` with a made-up history: `python scripts/make-screenshots.py` (needs Pillow and Microsoft Edge) fakes the app's commands with `scripts/screenshots/mock-tauri.js` and redraws `docs/images/`.
 
 The icon is drawn by [`scripts/make-icon.py`](scripts/make-icon.py) (needs Pillow). Then `npx @tauri-apps/cli@2 icon src-tauri/icons/source.png -o src-tauri/icons` makes every size.
+
+## Releasing
+
+1. Set the new version in `src-tauri/tauri.conf.json` and `src-tauri/Cargo.toml`, and commit.
+2. Tag it and push the tag: `git tag v0.2.0 && git push origin v0.2.0`.
+3. [`.github/workflows/release.yml`](.github/workflows/release.yml) checks the tag matches both versions, builds the Windows installer and the universal Mac app, and puts them in a draft release.
+4. Check the draft on GitHub and publish it.
 
 ## Licence
 
