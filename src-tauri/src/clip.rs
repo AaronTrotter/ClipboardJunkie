@@ -218,7 +218,13 @@ pub use win::*;
 #[cfg(windows)]
 mod win {
     use super::*;
-    use std::{ffi::c_void, ptr::null_mut, sync::OnceLock, thread, time::Duration};
+    use std::{
+        ffi::c_void,
+        ptr::null_mut,
+        sync::{OnceLock, mpsc},
+        thread,
+        time::Duration,
+    };
     use windows_sys::Win32::{
         Foundation::{CloseHandle, HWND, LPARAM, LRESULT, WPARAM},
         System::{
@@ -375,20 +381,25 @@ mod win {
         let owner = unsafe { GetClipboardOwner() };
         let source =
             exe_of_window(owner).or_else(|| exe_of_window(unsafe { GetForegroundWindow() }));
-        let _open = Open::new()?;
-        let png = bytes(format("PNG"))
-            .filter(|b| b.starts_with(b"\x89PNG"))
-            .or_else(|| bytes(CF_DIB).and_then(|d| dib_to_png(&d)));
-        let data = ClipData {
-            text: text(),
-            html: bytes(format("HTML Format")),
-            rtf: bytes(format("Rich Text Format")),
-            png,
-            files: files(),
+        // Copy the raw bytes and close the clipboard straight away: the app that copied may
+        // still want it, so converting a DIB to PNG waits until after.
+        let (png, dib, mut data, marked_private) = {
+            let _open = Open::new()?;
+            let png = bytes(format("PNG")).filter(|b| b.starts_with(b"\x89PNG"));
+            let dib = if png.is_none() { bytes(CF_DIB) } else { None };
+            let data = ClipData {
+                text: text(),
+                html: bytes(format("HTML Format")),
+                rtf: bytes(format("Rich Text Format")),
+                png: None,
+                files: files(),
+            };
+            (png, dib, data, marked_private())
         };
+        data.png = png.or_else(|| dib.and_then(|d| dib_to_png(&d)));
         Some(Captured {
             data,
-            marked_private: marked_private(),
+            marked_private,
             source,
             seq,
         })
@@ -514,21 +525,34 @@ mod win {
         }
     }
 
-    static ON_COPY: OnceLock<Box<dyn Fn() + Send + Sync>> = OnceLock::new();
+    static COPIED: OnceLock<mpsc::Sender<()>> = OnceLock::new();
 
     unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
         if msg == WM_CLIPBOARDUPDATE {
-            if let Some(f) = ON_COPY.get() {
-                f();
+            if let Some(tx) = COPIED.get() {
+                let _ = tx.send(());
             }
             return 0;
         }
         DefWindowProcW(hwnd, msg, wp, lp)
     }
 
+    /// How long the clipboard must stay unchanged before it is read. Some apps (Explorer's
+    /// address bar, Office) set a copy in several steps, opening the clipboard each time; reading
+    /// in between holds it open and makes their next step, and so the copy, fail.
+    const SETTLE: Duration = Duration::from_millis(150);
+
     /// Calls `on_copy` on a thread of its own every time anything is copied, until the app quits.
     pub fn listen(on_copy: impl Fn() + Send + Sync + 'static) {
-        let _ = ON_COPY.set(Box::new(on_copy));
+        let (tx, rx) = mpsc::channel::<()>();
+        let _ = COPIED.set(tx);
+        thread::spawn(move || {
+            while rx.recv().is_ok() {
+                // wait until no further change arrives for SETTLE, then read once
+                while rx.recv_timeout(SETTLE).is_ok() {}
+                on_copy();
+            }
+        });
         thread::spawn(|| unsafe {
             let class = wide("ClipboardJunkieListener");
             let instance = GetModuleHandleW(null_mut());
